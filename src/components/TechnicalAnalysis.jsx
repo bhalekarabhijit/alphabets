@@ -33,13 +33,24 @@ export default function TechnicalAnalysis({
   ticker,
   className = '',
 }) {
+  const [showEMA, setShowEMA] = useState(true);
   const [showSMA, setShowSMA] = useState(true);
   const [showBollinger, setShowBollinger] = useState(false);
 
   if (!technicals || !chartData || chartData.length === 0) return null;
 
-  const validChartData = chartData.filter(d => d.close != null);
+  // Preserve original indices when filtering so chartIndicators stay aligned 1:1.
+  const validIndices = [];
+  const validChartData = [];
+  chartData.forEach((d, idx) => {
+    if (d && d.close != null) {
+      validIndices.push(idx);
+      validChartData.push(d);
+    }
+  });
   if (validChartData.length === 0) return null;
+
+  const alignSeries = (arr) => (arr ? validIndices.map(i => arr[i] ?? null) : null);
 
   const labels = validChartData.map(d => {
     const date = new Date(d.date);
@@ -61,68 +72,110 @@ export default function TechnicalAnalysis({
     },
   ];
 
-  if (showSMA && chartIndicators?.sma20) {
+  if (showEMA && chartIndicators?.ema5) {
     datasets.push({
-      label: 'SMA 20',
-      data: chartIndicators.sma20,
-      borderColor: '#f4b000',
+      label: 'EMA 5',
+      data: alignSeries(chartIndicators.ema5),
+      borderColor: '#06b6d4',
       borderWidth: 1.5,
       pointRadius: 0,
       fill: false,
-      tension: 0.1,
+      tension: 0.15,
       order: 2,
+    });
+  }
+
+  if (showEMA && chartIndicators?.ema13) {
+    datasets.push({
+      label: 'EMA 13',
+      data: alignSeries(chartIndicators.ema13),
+      borderColor: '#f97316',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: false,
+      tension: 0.15,
+      order: 2,
+    });
+  }
+
+  if (showEMA && chartIndicators?.ema26) {
+    datasets.push({
+      label: 'EMA 26',
+      data: alignSeries(chartIndicators.ema26),
+      borderColor: '#a855f7',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: false,
+      tension: 0.15,
+      order: 2,
+    });
+  }
+
+  if (showSMA && chartIndicators?.sma20) {
+    datasets.push({
+      label: 'SMA 20',
+      data: alignSeries(chartIndicators.sma20),
+      borderColor: '#f4b000',
+      borderWidth: 1.25,
+      borderDash: [4, 4],
+      pointRadius: 0,
+      fill: false,
+      tension: 0.1,
+      order: 3,
     });
   }
 
   if (showSMA && chartIndicators?.sma50) {
     datasets.push({
       label: 'SMA 50',
-      data: chartIndicators.sma50,
+      data: alignSeries(chartIndicators.sma50),
       borderColor: '#05b169',
-      borderWidth: 1.5,
+      borderWidth: 1.25,
+      borderDash: [4, 4],
       pointRadius: 0,
       fill: false,
       tension: 0.1,
-      order: 2,
+      order: 3,
     });
   }
 
   if (showSMA && chartIndicators?.sma200) {
     datasets.push({
       label: 'SMA 200',
-      data: chartIndicators.sma200,
+      data: alignSeries(chartIndicators.sma200),
       borderColor: '#cf202f',
-      borderWidth: 1.5,
+      borderWidth: 1.25,
+      borderDash: [6, 4],
       pointRadius: 0,
-      borderDash: [5, 5],
       fill: false,
       tension: 0.1,
-      order: 2,
+      order: 3,
     });
   }
 
   if (showBollinger && chartIndicators?.bollinger) {
+    const bbAligned = alignSeries(chartIndicators.bollinger);
     datasets.push(
       {
         label: 'BB Upper',
-        data: chartIndicators.bollinger.map(b => b?.upper || null),
+        data: bbAligned.map(b => b?.upper || null),
         borderColor: 'rgba(0, 82, 255, 0.3)',
         borderWidth: 1,
         pointRadius: 0,
         fill: false,
         tension: 0.1,
-        order: 3,
+        order: 4,
       },
       {
         label: 'BB Lower',
-        data: chartIndicators.bollinger.map(b => b?.lower || null),
+        data: bbAligned.map(b => b?.lower || null),
         borderColor: 'rgba(0, 82, 255, 0.3)',
         borderWidth: 1,
         pointRadius: 0,
         fill: '-1',
         backgroundColor: 'rgba(0, 82, 255, 0.03)',
         tension: 0.1,
-        order: 3,
+        order: 4,
       }
     );
   }
@@ -188,6 +241,9 @@ export default function TechnicalAnalysis({
       <div className="card-header">
         <div className="card-title">Technical Analysis</div>
         <div style={{ display: 'flex', gap: '6px' }}>
+          <button className={`period-tab ${showEMA ? 'active' : ''}`} onClick={() => setShowEMA(!showEMA)}>
+            EMA
+          </button>
           <button className={`period-tab ${showSMA ? 'active' : ''}`} onClick={() => setShowSMA(!showSMA)}>
             SMA
           </button>
@@ -226,6 +282,24 @@ export default function TechnicalAnalysis({
         <div className="section-subtitle">Current Indicator Values</div>
         <div className="stock-meta-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
           <div className="meta-item">
+            <div className="meta-label">EMA (5)</div>
+            <div className={`meta-value ${technicals.current?.ema5 != null ? (technicals.current.price >= technicals.current.ema5 ? 'positive' : 'negative') : ''}`}>
+              {technicals.current?.ema5 != null ? `₹${technicals.current.ema5.toFixed(2)}` : '—'}
+            </div>
+          </div>
+          <div className="meta-item">
+            <div className="meta-label">EMA (13)</div>
+            <div className={`meta-value ${technicals.current?.ema13 != null ? (technicals.current.price >= technicals.current.ema13 ? 'positive' : 'negative') : ''}`}>
+              {technicals.current?.ema13 != null ? `₹${technicals.current.ema13.toFixed(2)}` : '—'}
+            </div>
+          </div>
+          <div className="meta-item">
+            <div className="meta-label">EMA (26)</div>
+            <div className={`meta-value ${technicals.current?.ema26 != null ? (technicals.current.price >= technicals.current.ema26 ? 'positive' : 'negative') : ''}`}>
+              {technicals.current?.ema26 != null ? `₹${technicals.current.ema26.toFixed(2)}` : '—'}
+            </div>
+          </div>
+          <div className="meta-item">
             <div className="meta-label">RSI (14)</div>
             <div className={`meta-value ${technicals.current?.rsi < 30 ? 'positive' : technicals.current?.rsi > 70 ? 'negative' : ''}`}>
               {technicals.current?.rsi?.toFixed(1) || '—'}
@@ -239,11 +313,17 @@ export default function TechnicalAnalysis({
           </div>
           <div className="meta-item">
             <div className="meta-label">ATR (14)</div>
-            <div className="meta-value">₹{technicals.current?.atr?.toFixed(2) || '—'}</div>
+            <div className="meta-value">{technicals.current?.atr != null ? `₹${technicals.current.atr.toFixed(2)}` : '—'}</div>
           </div>
           <div className="meta-item">
             <div className="meta-label">Stochastic K</div>
             <div className="meta-value">{technicals.current?.stochastic?.k?.toFixed(1) || '—'}</div>
+          </div>
+          <div className="meta-item">
+            <div className="meta-label">SMA (20)</div>
+            <div className={`meta-value ${technicals.current?.sma20 != null ? (technicals.current.price >= technicals.current.sma20 ? 'positive' : 'negative') : ''}`}>
+              {technicals.current?.sma20 != null ? `₹${technicals.current.sma20.toFixed(2)}` : '—'}
+            </div>
           </div>
         </div>
       </div>

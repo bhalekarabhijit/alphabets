@@ -3,6 +3,7 @@
 // Every function returns null on failure — never throws.
 
 import { NseIndia } from 'stock-nse-india';
+import { cached } from './cache.js';
 
 let nse = null;
 function getNse() {
@@ -152,76 +153,169 @@ export async function getNSEHistory(roughTicker) {
   }
 }
 
-// ---------- Downstox (free, no key): fundamentals + sector ----------
-export async function getDownstoxFundamentals(roughTicker) {
-  try {
-    const symbol = stripSuffix(roughTicker);
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 9000);
-    let res;
+// ---------- Downstox (free, no key): quote + fundamentals + sector ----------
+async function fetchDownstoxRaw(roughTicker) {
+  const symbol = stripSuffix(roughTicker);
+  return cached(`downstox:raw:${symbol}`, 5 * 60 * 1000, async () => {
     try {
-      res = await fetch(`https://downstox.com/api/stocks/${encodeURIComponent(symbol)}`, {
-        signal: ctrl.signal,
+      const res = await fetch(`https://downstox.com/api/stocks/${encodeURIComponent(symbol)}`, {
+        signal: AbortSignal.timeout(8000),
         headers: { 'User-Agent': 'Alphabets/1.0' },
       });
-    } finally {
-      clearTimeout(t);
+      if (!res.ok) return null;
+      const json = await res.json();
+      if (!json?.stock || !json?.fundamentals) return null;
+      return json;
+    } catch (e) {
+      console.warn(`Downstox fetch failed for ${roughTicker}: ${e.message}`);
+      return null;
     }
-    if (!res.ok) return null;
-    const json = await res.json();
-    // Shape: { success, stock: {symbol,name,...}, sector, fundamentals: {...} }
-    const stock = json?.stock;
-    const f = json?.fundamentals;
-    if (!stock || !f) return null;
+  });
+}
 
-    // mcap is in ₹ crore -> convert to ₹
-    const mcapCr = num(f.mcap);
-    return {
-      trailingPE: num(f.pe),
-      forwardPE: null,
-      pegRatio: null,
-      priceToBook: num(f.priceToBook),
-      priceToSales: null,
-      evToEbitda: null,
-      evToRevenue: null,
-      grossMargin: null,
-      ebitdaMargin: null,
-      operatingMargin: null,
-      profitMargin: null,
-      returnOnEquity: f.roe != null ? num(f.roe) / 100 : null,
-      returnOnAssets: null,
-      revenueGrowth: null,
-      earningsGrowth: null,
-      eps: null,
-      forwardEps: null,
-      debtToEquity: null,
-      currentRatio: null,
-      quickRatio: null,
-      totalCash: null,
-      totalDebt: null,
-      bookValue: num(f.bookValue),
-      dividendYield: f.divYield != null ? num(f.divYield) / 100 : null,
-      payoutRatio: null,
-      targetMeanPrice: null,
-      targetHighPrice: null,
-      targetLowPrice: null,
-      recommendationKey: null,
-      beta: null,
-      shortRatio: null,
-      sharesOutstanding: null,
-      floatShares: null,
-      heldPercentInsiders: null,
-      heldPercentInstitutions: null,
-      // Extras Downstox gives us that Yahoo doesn't reliably:
-      sector: json?.sector || stock.sector || null,
-      lastPrice: num(f.cmp),
-      marketCap: mcapCr != null ? mcapCr * 1e7 : null,
-      fScore: num(f.fScore),
-      fundamentalsUpdatedAt: f.updatedAt || null,
-      source: 'downstox',
-    };
+export async function getDownstoxQuote(roughTicker) {
+  const json = await fetchDownstoxRaw(roughTicker);
+  if (!json) return null;
+  const stock = json.stock;
+  const f = json.fundamentals;
+  const price = num(f.cmp);
+  if (!price) return null;
+
+  const mcapCr = num(f.mcap);
+  const prevClose = num(f.prevClose, price);
+  const change = price - prevClose;
+  return {
+    symbol: roughTicker.toUpperCase(),
+    name: stock.name || stock.symbol || stripSuffix(roughTicker),
+    price,
+    change,
+    changePercent: prevClose ? (change / prevClose) * 100 : 0,
+    volume: num(f.volume, 0) || 0,
+    avgVolume: 0,
+    marketCap: mcapCr != null ? mcapCr * 1e7 : null,
+    high: price,
+    low: price,
+    open: price,
+    prevClose,
+    fiftyTwoWeekHigh: num(f.high52, f.week52High),
+    fiftyTwoWeekLow: num(f.low52, f.week52Low),
+    exchange: roughTicker.toUpperCase().endsWith('.BO') ? 'BSE' : 'NSE',
+    currency: 'INR',
+    marketState: 'CLOSED',
+    bid: null,
+    ask: null,
+    sector: json.sector || stock.sector || null,
+    source: 'downstox',
+  };
+}
+
+export async function getDownstoxFundamentals(roughTicker) {
+  const json = await fetchDownstoxRaw(roughTicker);
+  if (!json) return null;
+  const stock = json.stock;
+  const f = json.fundamentals;
+
+  // mcap is in ₹ crore -> convert to ₹
+  const mcapCr = num(f.mcap);
+  return {
+    trailingPE: num(f.pe),
+    forwardPE: null,
+    pegRatio: null,
+    priceToBook: num(f.priceToBook),
+    priceToSales: null,
+    evToEbitda: null,
+    evToRevenue: null,
+    grossMargin: null,
+    ebitdaMargin: null,
+    operatingMargin: null,
+    profitMargin: null,
+    returnOnEquity: f.roe != null ? num(f.roe) / 100 : null,
+    returnOnAssets: null,
+    revenueGrowth: null,
+    earningsGrowth: null,
+    eps: null,
+    forwardEps: null,
+    debtToEquity: null,
+    currentRatio: null,
+    quickRatio: null,
+    totalCash: null,
+    totalDebt: null,
+    bookValue: num(f.bookValue),
+    dividendYield: f.divYield != null ? num(f.divYield) / 100 : null,
+    payoutRatio: null,
+    targetMeanPrice: null,
+    targetHighPrice: null,
+    targetLowPrice: null,
+    recommendationKey: null,
+    beta: null,
+    shortRatio: null,
+    sharesOutstanding: null,
+    floatShares: null,
+    heldPercentInsiders: null,
+    heldPercentInstitutions: null,
+    // Extras Downstox gives us that Yahoo doesn't reliably:
+    sector: json?.sector || stock.sector || null,
+    lastPrice: num(f.cmp),
+    marketCap: mcapCr != null ? mcapCr * 1e7 : null,
+    fScore: num(f.fScore),
+    fundamentalsUpdatedAt: f.updatedAt || null,
+    source: 'downstox',
+  };
+}
+
+// ---------- Google News India RSS (zero Yahoo traffic, relevant Indian stock news) ----------
+function decodeXmlEntities(s) {
+  return String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+export async function getGoogleNews(query, limit = 6) {
+  try {
+    const q = `${query} stock OR share NSE`;
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(7000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Alphabets/1.0)' },
+    });
+    if (!res.ok) return null;
+    const xml = await res.text();
+    const items = [];
+    const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+    let m;
+    while ((m = itemRegex.exec(xml)) !== null && items.length < limit) {
+      const block = m[1];
+      const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/) || [])[1];
+      const link = (block.match(/<link>([\s\S]*?)<\/link>/) || [])[1];
+      const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1];
+      const sourceMatch = (block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1];
+      if (!rawTitle) continue;
+      let headline = decodeXmlEntities(rawTitle);
+      let source = decodeXmlEntities(sourceMatch) || 'Google News';
+      // Google News titles often end with " - Publisher"
+      const dashIdx = headline.lastIndexOf(' - ');
+      if (dashIdx > 15 && !sourceMatch) {
+        source = headline.slice(dashIdx + 3).trim();
+        headline = headline.slice(0, dashIdx).trim();
+      } else if (dashIdx > 15 && sourceMatch && headline.endsWith(` - ${source}`)) {
+        headline = headline.slice(0, dashIdx).trim();
+      }
+      items.push({
+        headline,
+        source,
+        url: decodeXmlEntities(link) || '#',
+        datetime: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+        image: null,
+      });
+    }
+    return items.length ? items : null;
   } catch (e) {
-    console.warn(`Downstox fallback failed for ${roughTicker}: ${e.message}`);
+    console.warn(`Google News RSS failed for ${query}: ${e.message}`);
     return null;
   }
 }

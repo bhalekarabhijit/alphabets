@@ -46,6 +46,19 @@ async function fetchRemote(relPath) {
   }
 }
 
+async function revalidateRepoJson(relPath, abs, currentDoc) {
+  const remote = await fetchRemote(relPath);
+  if (remote && JSON.stringify(remote) !== JSON.stringify(currentDoc)) {
+    try {
+      writeFileSync(abs, JSON.stringify(remote, null, 2));
+      fileCache.delete(abs);
+    } catch { /* ephemeral/read-only FS: ignore */ }
+    mem.set(relPath, { doc: remote, fetchedAt: Date.now() });
+    return remote;
+  }
+  return currentDoc;
+}
+
 export async function loadRepoJson(relPath) {
   const now = Date.now();
   const entry = mem.get(relPath);
@@ -54,15 +67,13 @@ export async function loadRepoJson(relPath) {
   const abs = absPath(relPath);
   let doc = loadDisk(abs) || entry?.doc || null;
 
-  const remote = await fetchRemote(relPath);
-  if (remote && JSON.stringify(remote) !== JSON.stringify(doc)) {
-    doc = remote;
-    try {
-      writeFileSync(abs, JSON.stringify(doc, null, 2));
-      fileCache.delete(abs);
-    } catch { /* ephemeral/read-only FS: ignore */ }
+  if (doc) {
+    mem.set(relPath, { doc, fetchedAt: now });
+    revalidateRepoJson(relPath, abs, doc).catch(() => {});
+    return doc;
   }
 
+  doc = await revalidateRepoJson(relPath, abs, null);
   mem.set(relPath, { doc, fetchedAt: now });
   return doc;
 }

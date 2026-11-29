@@ -237,11 +237,11 @@ function App() {
         <div className="loading-container">
           <div className="loading-spinner"></div>
           <div className="loading-text">
-            {dailyPickData ? `Analyzing ${currentTicker}` : 'Scanning the market'}
+            {currentTicker ? `Analyzing ${currentTicker}` : 'Scanning the market'}
           </div>
           <div className="loading-subtext">
-            {dailyPickData 
-              ? 'Fetching fundamentals, computing technicals, running AI analysis'
+            {currentTicker
+              ? 'Fetching fundamentals, computing technicals (EMA 5/13/26, RSI, MACD), running AI analysis'
               : 'Scanning Nifty 50 stocks, analyzing fundamentals, technicals, news sentiment'}
           </div>
         </div>

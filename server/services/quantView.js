@@ -28,6 +28,9 @@ export function buildQuantView({ quote, history, timesfm, technicals } = {}) {
   }
 
   const rsi = technicals?.current?.rsi ?? null;
+  const ema5 = technicals?.current?.ema5 ?? null;
+  const ema13 = technicals?.current?.ema13 ?? null;
+  const ema26 = technicals?.current?.ema26 ?? null;
 
   let direction = 'FLAT';
   let magnitudePct = 0;
@@ -76,6 +79,14 @@ export function buildQuantView({ quote, history, timesfm, technicals } = {}) {
     drivers.push(`20d momentum ${momentum20 >= 0 ? '+' : ''}${momentum20.toFixed(1)}%${agreesWithMomentum === true ? ' (agrees with model)' : agreesWithMomentum === false ? ' (FIGHTS the model)' : ''}`);
   }
   if (rsi !== null) drivers.push(`RSI ${rsi.toFixed(0)}${rsi > 70 ? ' (overbought)' : rsi < 30 ? ' (oversold)' : ''}`);
+  if (ema5 !== null && ema13 !== null) {
+    const emaState = ema5 > ema13 && (ema26 == null || ema13 > ema26)
+      ? 'bullish stack'
+      : ema5 < ema13 && (ema26 == null || ema13 < ema26)
+        ? 'bearish stack'
+        : 'mixed';
+    drivers.push(`EMA 5/13${ema26 != null ? '/26' : ''} ${emaState} (₹${ema5.toFixed(1)} / ₹${ema13.toFixed(1)}${ema26 != null ? ` / ₹${ema26.toFixed(1)}` : ''})`);
+  }
 
   return {
     direction, magnitudePct: round2(magnitudePct),

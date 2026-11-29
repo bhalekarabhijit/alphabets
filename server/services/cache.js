@@ -2,8 +2,31 @@
 // Cuts Yahoo/NSE request volume by ~90%: repeated analyzes, watchlist
 // scans and daily-pick batches hit RAM instead of the network.
 
-const store = new Map();   // key -> { value, expiresAt }
-const inflight = new Map(); // key -> Promise (dedups concurrent callers)
+const store = new Map();      // key -> { value, expiresAt }
+const staleStore = new Map(); // key -> { value, storedAt } (last known real data, up to 24h)
+const inflight = new Map();   // key -> Promise (dedups concurrent callers)
+
+const STALE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Returns true during NSE/BSE equity trading window (Mon-Fri 09:00-15:45 IST)
+ * with a small pre-open/post-close buffer.
+ */
+export function isNseMarketHours(now = new Date()) {
+  try {
+    const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+    const day = ist.getDay();
+    if (day === 0 || day === 6) return false;
+    const mins = ist.getHours() * 60 + ist.getMinutes();
+    return mins >= 9 * 60 && mins <= 15 * 60 + 45;
+  } catch {
+    return true;
+  }
+}
+
+export function marketTtl(liveMs, offHoursMs) {
+  return isNseMarketHours() ? liveMs : offHoursMs;
+}
 
 export function cacheGet(key) {
   const entry = store.get(key);
@@ -15,17 +38,33 @@ export function cacheGet(key) {
   return entry.value;
 }
 
+/** Return last real (non-synthetic) value even after TTL expired, up to 24h. */
+export function cacheGetStale(key) {
+  const entry = staleStore.get(key);
+  if (!entry) return undefined;
+  if (Date.now() - entry.storedAt > STALE_MAX_AGE_MS) {
+    staleStore.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
 export function cacheSet(key, value, ttlMs) {
-  store.set(key, { value, expiresAt: Date.now() + ttlMs });
-  // Soft cap: evict oldest entries if the map grows too large.
+  const now = Date.now();
+  store.set(key, { value, expiresAt: now + ttlMs });
   if (store.size > 2000) {
-    const oldest = store.keys().next().value;
-    store.delete(oldest);
+    store.delete(store.keys().next().value);
+  }
+  if (!value?._synthetic && value?.source !== 'synthetic' && !value?._stale) {
+    staleStore.set(key, { value, storedAt: now });
+    if (staleStore.size > 2000) {
+      staleStore.delete(staleStore.keys().next().value);
+    }
   }
 }
 
 // Run fn() once per key even under concurrent calls; cache the result.
-export async function cached(key, ttlMs, fn) {
+export async function cached(key, ttlOrFn, fn) {
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
 
@@ -34,8 +73,9 @@ export async function cached(key, ttlMs, fn) {
   const p = (async () => {
     try {
       const value = await fn();
-      // Never poison the cache with synthetic fallback failures
-      if (!value?._synthetic && value?.source !== 'synthetic') {
+      const ttlMs = typeof ttlOrFn === 'function' ? ttlOrFn() : ttlOrFn;
+      // Never poison the cache with synthetic fallback failures or stale echoes
+      if (!value?._synthetic && value?.source !== 'synthetic' && !value?._stale) {
         cacheSet(key, value, ttlMs);
       }
       return value;

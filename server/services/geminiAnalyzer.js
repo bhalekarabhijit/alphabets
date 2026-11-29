@@ -197,10 +197,21 @@ function buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, new
   const sma20 = dailyTechnicals?.current?.sma20?.toFixed(2) || 'N/A';
   const sma50 = dailyTechnicals?.current?.sma50?.toFixed(2) || 'N/A';
   const sma200 = dailyTechnicals?.current?.sma200?.toFixed(2) || 'N/A';
+  const ema5 = dailyTechnicals?.current?.ema5?.toFixed(2) || 'N/A';
+  const ema13 = dailyTechnicals?.current?.ema13?.toFixed(2) || 'N/A';
+  const ema26 = dailyTechnicals?.current?.ema26?.toFixed(2) || 'N/A';
   const atr = dailyTechnicals?.current?.atr?.toFixed(2) || 'N/A';
   const trendSignal = dailyTechnicals?.signals?.summary?.overall || 'NEUTRAL';
   const buySignals = dailyTechnicals?.signals?.summary?.buy || 0;
   const sellSignals = dailyTechnicals?.signals?.summary?.sell || 0;
+  const priceVsEma5 = dailyTechnicals?.current?.ema5 ? (currentPrice > dailyTechnicals.current.ema5 ? 'Above' : 'Below') : 'N/A';
+  const priceVsEma13 = dailyTechnicals?.current?.ema13 ? (currentPrice > dailyTechnicals.current.ema13 ? 'Above' : 'Below') : 'N/A';
+  const priceVsEma26 = dailyTechnicals?.current?.ema26 ? (currentPrice > dailyTechnicals.current.ema26 ? 'Above' : 'Below') : 'N/A';
+  const emaRibbon = (dailyTechnicals?.current?.ema5 && dailyTechnicals?.current?.ema13)
+    ? (dailyTechnicals.current.ema5 > dailyTechnicals.current.ema13
+        ? (dailyTechnicals.current.ema26 && dailyTechnicals.current.ema13 > dailyTechnicals.current.ema26 ? 'Bullish Stack (EMA5 > EMA13 > EMA26)' : 'Bullish Short-Term (EMA5 > EMA13)')
+        : (dailyTechnicals.current.ema26 && dailyTechnicals.current.ema13 < dailyTechnicals.current.ema26 ? 'Bearish Stack (EMA5 < EMA13 < EMA26)' : 'Bearish Short-Term (EMA5 < EMA13)'))
+    : 'N/A';
   const priceVsSma50 = dailyTechnicals?.current?.sma50 ? (currentPrice > dailyTechnicals.current.sma50 ? 'Above (Bullish)' : 'Below (Bearish)') : 'N/A';
   const priceVsSma200 = dailyTechnicals?.current?.sma200 ? (currentPrice > dailyTechnicals.current.sma200 ? 'Above (Bullish)' : 'Below (Bearish)') : 'N/A';
   const volumeRatio = quote?.volume && quote?.avgVolume ? ((quote.volume / quote.avgVolume) * 100).toFixed(0) : 'N/A';
@@ -228,6 +239,8 @@ Current Price: ₹${currentPrice?.toFixed(2) || 'N/A'} (Indian Rupees - INR)
 === TECHNICAL SETUP (Daily Chart) ===
 - RSI (14): ${rsi}
 - MACD Histogram: ${macdHistogram}
+- EMA 5: ₹${ema5} (${priceVsEma5}) | EMA 13: ₹${ema13} (${priceVsEma13}) | EMA 26: ₹${ema26} (${priceVsEma26})
+- EMA 5/13/26 Alignment: ${emaRibbon}
 - SMA 20: ₹${sma20}
 - SMA 50: ₹${sma50} (Price: ${priceVsSma50})
 - SMA 200: ₹${sma200} (Price: ${priceVsSma200})
@@ -257,9 +270,10 @@ ${formatQuantView(quantView)}
    - Is revenue/earnings growing consistently?
 
 2. TECHNICAL SETUP (25% weight)
+   - How is short/medium-term momentum via EMA 5, EMA 13, and EMA 26 (bullish stack 5 > 13 > 26, crossover, or support)?
    - Is price above key moving averages (SMA 50, SMA 200)?
    - Is RSI in a good zone (not overbought >70, not oversold <30)?
-   - Are there bullish technical signals (MACD crossover, golden cross)?
+   - Are there bullish technical signals (MACD crossover, EMA 5/13 crossover, golden cross)?
    - Is volume supporting the move?
 
 3. NEWS SENTIMENT (20% weight)
@@ -436,6 +450,7 @@ FUNDAMENTAL METRICS:
 TECHNICAL INDICATORS (Daily):
 - RSI (14): ${c.technicals?.current?.rsi?.toFixed(1) || 'N/A'}
 - MACD Histogram: ${c.technicals?.current?.macd?.histogram?.toFixed(2) || 'N/A'}
+- EMA 5: ₹${c.technicals?.current?.ema5?.toFixed(2) || 'N/A'} | EMA 13: ₹${c.technicals?.current?.ema13?.toFixed(2) || 'N/A'} | EMA 26: ₹${c.technicals?.current?.ema26?.toFixed(2) || 'N/A'}
 - SMA 20: ₹${c.technicals?.current?.sma20?.toFixed(2) || 'N/A'}
 - SMA 50: ₹${c.technicals?.current?.sma50?.toFixed(2) || 'N/A'}
 - SMA 200: ₹${c.technicals?.current?.sma200?.toFixed(2) || 'N/A'}

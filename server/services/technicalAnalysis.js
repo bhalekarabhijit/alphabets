@@ -10,43 +10,54 @@ import {
  */
 
 export function computeIndicators(historicalData) {
-  const closes = historicalData.map(d => d.close);
-  const highs = historicalData.map(d => d.high);
-  const lows = historicalData.map(d => d.low);
-  const volumes = historicalData.map(d => d.volume);
+  const clean = (historicalData || []).filter(d => d && d.close != null && Number.isFinite(d.close));
+  const closes = clean.map(d => d.close);
+  const highs = clean.map(d => d.high ?? d.close);
+  const lows = clean.map(d => d.low ?? d.close);
+  const volumes = clean.map(d => d.volume ?? 0);
+
+  if (closes.length === 0) {
+    return {
+      current: {},
+      series: {},
+      signals: { individual: [], summary: { overall: 'NEUTRAL', buy: 0, sell: 0, neutral: 0, total: 0 } },
+    };
+  }
 
   // === TREND INDICATORS ===
-  const sma20 = SMA.calculate({ period: 20, values: closes });
-  const sma50 = SMA.calculate({ period: 50, values: closes });
-  const sma200 = SMA.calculate({ period: 200, values: closes });
-  const ema12 = EMA.calculate({ period: 12, values: closes });
-  const ema26 = EMA.calculate({ period: 26, values: closes });
+  const sma20 = closes.length >= 20 ? SMA.calculate({ period: 20, values: closes }) : [];
+  const sma50 = closes.length >= 50 ? SMA.calculate({ period: 50, values: closes }) : [];
+  const sma200 = closes.length >= 200 ? SMA.calculate({ period: 200, values: closes }) : [];
+  const ema5 = closes.length >= 5 ? EMA.calculate({ period: 5, values: closes }) : [];
+  const ema12 = closes.length >= 12 ? EMA.calculate({ period: 12, values: closes }) : [];
+  const ema13 = closes.length >= 13 ? EMA.calculate({ period: 13, values: closes }) : [];
+  const ema26 = closes.length >= 26 ? EMA.calculate({ period: 26, values: closes }) : [];
 
   // === MOMENTUM INDICATORS ===
-  const rsiValues = RSI.calculate({ period: 14, values: closes });
-  const macdValues = MACD.calculate({
+  const rsiValues = closes.length > 14 ? RSI.calculate({ period: 14, values: closes }) : [];
+  const macdValues = closes.length >= 26 ? MACD.calculate({
     values: closes,
     fastPeriod: 12,
     slowPeriod: 26,
     signalPeriod: 9,
     SimpleMAOscillator: false,
     SimpleMASignal: false,
-  });
-  const stochastic = Stochastic.calculate({
+  }) : [];
+  const stochastic = closes.length >= 14 ? Stochastic.calculate({
     high: highs,
     low: lows,
     close: closes,
     period: 14,
     signalPeriod: 3,
-  });
+  }) : [];
 
   // === VOLATILITY INDICATORS ===
-  const bollinger = BollingerBands.calculate({
+  const bollinger = closes.length >= 20 ? BollingerBands.calculate({
     period: 20,
     values: closes,
     stdDev: 2,
-  });
-  const atr = ATR.calculate({ period: 14, high: highs, low: lows, close: closes });
+  }) : [];
+  const atr = closes.length > 14 ? ATR.calculate({ period: 14, high: highs, low: lows, close: closes }) : [];
 
   // === VOLUME INDICATORS ===
   const obv = OBV.calculate({ close: closes, volume: volumes });
@@ -54,17 +65,17 @@ export function computeIndicators(historicalData) {
   // === ADDITIONAL ===
   let adxValues = [];
   try {
-    adxValues = ADX.calculate({ period: 14, high: highs, low: lows, close: closes });
+    if (closes.length > 28) adxValues = ADX.calculate({ period: 14, high: highs, low: lows, close: closes });
   } catch { /* insufficient data */ }
 
   let williamsR = [];
   try {
-    williamsR = WilliamsR.calculate({ period: 14, high: highs, low: lows, close: closes });
+    if (closes.length >= 14) williamsR = WilliamsR.calculate({ period: 14, high: highs, low: lows, close: closes });
   } catch { /* insufficient data */ }
 
   let cci = [];
   try {
-    cci = CCI.calculate({ period: 20, high: highs, low: lows, close: closes });
+    if (closes.length >= 20) cci = CCI.calculate({ period: 20, high: highs, low: lows, close: closes });
   } catch { /* insufficient data */ }
 
   // Get latest values
@@ -79,11 +90,15 @@ export function computeIndicators(historicalData) {
   const latestWilliamsR = williamsR[williamsR.length - 1];
   const latestCCI = cci[cci.length - 1];
 
-  const latestSMA20 = sma20[sma20.length - 1];
-  const latestSMA50 = sma50[sma50.length - 1];
+  const latestSMA20 = sma20[sma20.length - 1] ?? null;
+  const latestSMA50 = sma50[sma50.length - 1] ?? null;
   const latestSMA200 = sma200.length > 0 ? sma200[sma200.length - 1] : null;
-  const latestEMA12 = ema12[ema12.length - 1];
-  const latestEMA26 = ema26[ema26.length - 1];
+  const latestEMA5 = ema5[ema5.length - 1] ?? null;
+  const prevEMA5 = ema5.length >= 2 ? ema5[ema5.length - 2] : null;
+  const latestEMA12 = ema12[ema12.length - 1] ?? null;
+  const latestEMA13 = ema13[ema13.length - 1] ?? null;
+  const prevEMA13 = ema13.length >= 2 ? ema13[ema13.length - 2] : null;
+  const latestEMA26 = ema26[ema26.length - 1] ?? null;
 
   // === GENERATE SIGNALS ===
   const signals = generateSignals({
@@ -96,7 +111,11 @@ export function computeIndicators(historicalData) {
     latestSMA20,
     latestSMA50,
     latestSMA200,
+    latestEMA5,
+    prevEMA5,
     latestEMA12,
+    latestEMA13,
+    prevEMA13,
     latestEMA26,
     latestATR,
     latestADX,
@@ -110,7 +129,9 @@ export function computeIndicators(historicalData) {
       sma20: latestSMA20,
       sma50: latestSMA50,
       sma200: latestSMA200,
+      ema5: latestEMA5,
       ema12: latestEMA12,
+      ema13: latestEMA13,
       ema26: latestEMA26,
       rsi: latestRSI,
       macd: latestMACD,
@@ -125,7 +146,9 @@ export function computeIndicators(historicalData) {
       sma20: padArray(sma20, closes.length),
       sma50: padArray(sma50, closes.length),
       sma200: padArray(sma200, closes.length),
+      ema5: padArray(ema5, closes.length),
       ema12: padArray(ema12, closes.length),
+      ema13: padArray(ema13, closes.length),
       ema26: padArray(ema26, closes.length),
       rsi: padArray(rsiValues, closes.length),
       macd: padMACDArray(macdValues, closes.length),
@@ -174,6 +197,51 @@ function generateSignals(data) {
       signals.push({ indicator: 'Bollinger Bands', signal: 'SELL', value: `${upper.toFixed(2)}`, reason: 'Price at upper band (potential reversal)' });
     } else {
       signals.push({ indicator: 'Bollinger Bands', signal: 'NEUTRAL', value: `${middle.toFixed(2)}`, reason: 'Price within bands' });
+    }
+  }
+
+  // EMA 5 / 13 / 26 Ribbon & Crossover Signal
+  if (data.latestEMA5 != null && data.latestEMA13 != null) {
+    const e5 = data.latestEMA5;
+    const e13 = data.latestEMA13;
+    const e26 = data.latestEMA26;
+    const pe5 = data.prevEMA5;
+    const pe13 = data.prevEMA13;
+    if (pe5 != null && pe13 != null && pe5 <= pe13 && e5 > e13) {
+      signals.push({
+        indicator: 'EMA 5/13/26',
+        signal: 'BUY',
+        value: `EMA5:${e5.toFixed(1)}`,
+        reason: `Bullish EMA 5/13 crossover (EMA5 ₹${e5.toFixed(1)} crossed above EMA13 ₹${e13.toFixed(1)})`,
+      });
+    } else if (pe5 != null && pe13 != null && pe5 >= pe13 && e5 < e13) {
+      signals.push({
+        indicator: 'EMA 5/13/26',
+        signal: 'SELL',
+        value: `EMA5:${e5.toFixed(1)}`,
+        reason: `Bearish EMA 5/13 crossover (EMA5 ₹${e5.toFixed(1)} crossed below EMA13 ₹${e13.toFixed(1)})`,
+      });
+    } else if (e5 > e13 && (e26 == null || e13 > e26) && data.currentPrice > e5) {
+      signals.push({
+        indicator: 'EMA 5/13/26',
+        signal: 'BUY',
+        value: `EMA5:${e5.toFixed(1)}`,
+        reason: `Bullish EMA stack (Price > EMA5 > EMA13${e26 != null ? ' > EMA26' : ''})`,
+      });
+    } else if (e5 < e13 && (e26 == null || e13 < e26) && data.currentPrice < e5) {
+      signals.push({
+        indicator: 'EMA 5/13/26',
+        signal: 'SELL',
+        value: `EMA5:${e5.toFixed(1)}`,
+        reason: `Bearish EMA stack (Price < EMA5 < EMA13${e26 != null ? ' < EMA26' : ''})`,
+      });
+    } else {
+      signals.push({
+        indicator: 'EMA 5/13/26',
+        signal: 'NEUTRAL',
+        value: `EMA5:${e5.toFixed(1)}`,
+        reason: `Mixed short-term EMA alignment (EMA5 ₹${e5.toFixed(1)}, EMA13 ₹${e13.toFixed(1)}${e26 != null ? `, EMA26 ₹${e26.toFixed(1)}` : ''})`,
+      });
     }
   }
 
@@ -244,16 +312,19 @@ function generateSignals(data) {
 }
 
 function padArray(arr, targetLength) {
-  const padding = new Array(targetLength - arr.length).fill(null);
+  const padLen = Math.max(0, targetLength - arr.length);
+  const padding = new Array(padLen).fill(null);
   return [...padding, ...arr];
 }
 
 function padMACDArray(arr, targetLength) {
-  const padding = new Array(targetLength - arr.length).fill({ MACD: null, signal: null, histogram: null });
+  const padLen = Math.max(0, targetLength - arr.length);
+  const padding = new Array(padLen).fill({ MACD: null, signal: null, histogram: null });
   return [...padding, ...arr];
 }
 
 function padBollingerArray(arr, targetLength) {
-  const padding = new Array(targetLength - arr.length).fill({ upper: null, middle: null, lower: null, pb: null });
+  const padLen = Math.max(0, targetLength - arr.length);
+  const padding = new Array(padLen).fill({ upper: null, middle: null, lower: null, pb: null });
   return [...padding, ...arr];
 }

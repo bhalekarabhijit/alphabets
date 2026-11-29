@@ -50,7 +50,7 @@ function isSyntheticSource(s) {
  * Response-shaping stays in index.js; this returns raw material + stamps.
  */
 export async function getMarketSnapshot(ticker, period = '1d') {
-  const [quote, fundamentals, history, news, timesfm] = await Promise.all([
+  const [quoteRaw, fundamentals, history, news, timesfm] = await Promise.all([
     getQuote(ticker),
     getFundamentals(ticker),
     getHistoricalData(ticker, period),
@@ -58,12 +58,16 @@ export async function getMarketSnapshot(ticker, period = '1d') {
     getForecast(ticker).catch(() => null),
   ]);
 
+  const quote = (!quoteRaw.marketCap && fundamentals?.marketCap)
+    ? { ...quoteRaw, marketCap: fundamentals.marketCap }
+    : quoteRaw;
+
   const canon = quote.symbol || ticker.toUpperCase();
   const sources = {
     quote: quote.source || 'unknown',
     fundamentals: fundamentals.source || 'unknown',
-    history: getLastSource(`hist:${canon}:${period}`),
-    news: getLastSource(`news:${canon}`),
+    history: history?._source || getLastSource(`hist:${canon}:${period}`),
+    news: news?._source || getLastSource(`news:${canon}`),
     timesfm: timesfm ? 'timesfm' : 'none',
   };
 
@@ -88,24 +92,34 @@ export async function getMarketSnapshot(ticker, period = '1d') {
 
 /**
  * Lighter bundle for screening lists (watchlist, daily-pick candidates).
- * News is included but callers may skip it for speed via opts.news=false.
+ * News and fundamentals may be skipped via opts for speed and rate-limit savings.
  */
 export async function getScreeningBundle(ticker, opts = {}) {
-  const { period = '1d', news: wantNews = true, timesfm: wantTimesfm = false, skipHistory = false } = opts;
-  const [quote, fundamentals, history, news, timesfm] = await Promise.all([
+  const {
+    period = '1d',
+    news: wantNews = true,
+    timesfm: wantTimesfm = false,
+    skipHistory = false,
+    skipFundamentals = false,
+  } = opts;
+  const [quoteRaw, fundamentals, history, news, timesfm] = await Promise.all([
     getQuote(ticker),
-    getFundamentals(ticker),
+    skipFundamentals ? Promise.resolve(null) : getFundamentals(ticker),
     skipHistory ? Promise.resolve(null) : getHistoricalData(ticker, period),
     wantNews ? getYahooNews(ticker) : Promise.resolve([]),
     wantTimesfm ? getForecast(ticker).catch(() => null) : Promise.resolve(null),
   ]);
 
+  const quote = (!quoteRaw.marketCap && fundamentals?.marketCap)
+    ? { ...quoteRaw, marketCap: fundamentals.marketCap }
+    : quoteRaw;
+
   const canon = quote.symbol || ticker.toUpperCase();
   const sources = {
     quote: quote.source || 'unknown',
-    fundamentals: fundamentals.source || 'unknown',
-    history: skipHistory ? 'skipped' : getLastSource(`hist:${canon}:${period}`),
-    news: wantNews ? getLastSource(`news:${canon}`) : 'skipped',
+    fundamentals: skipFundamentals ? 'skipped' : (fundamentals?.source || 'unknown'),
+    history: skipHistory ? 'skipped' : (history?._source || getLastSource(`hist:${canon}:${period}`)),
+    news: wantNews ? (news?._source || getLastSource(`news:${canon}`)) : 'skipped',
     timesfm: timesfm ? 'timesfm' : 'none',
   };
 

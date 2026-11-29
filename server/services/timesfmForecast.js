@@ -95,6 +95,22 @@ function persistDisk(kind, universe, doc) {
   } catch { /* read-only FS? ignore */ }
 }
 
+async function revalidateDoc(kind, universe, currentDoc) {
+  const key = `${kind}:${universe}`;
+  for (const url of remoteUrls(kind, universe)) {
+    const remote = await fetchRemoteJson(url);
+    if (!remote) continue;
+    if (!currentDoc || (remote.generated_at && remote.generated_at !== currentDoc.generated_at)) {
+      persistDisk(kind, universe, remote);
+      mem.set(key, { doc: remote, fetchedAt: Date.now() });
+      console.log(`📈 TimesFM ${kind} [${universe}] as of ${remote.generated_at}`);
+      return remote;
+    }
+    break;
+  }
+  return currentDoc;
+}
+
 async function getDoc(kind, universe) {
   const key = `${kind}:${universe}`;
   const now = Date.now();
@@ -103,22 +119,16 @@ async function getDoc(kind, universe) {
 
   let doc = loadFirst(diskPaths(kind, universe)) || entry?.doc || null;
 
-  for (const url of remoteUrls(kind, universe)) {
-    const remote = await fetchRemoteJson(url);
-    if (!remote) continue;
-    if (!doc || (remote.generated_at && remote.generated_at !== doc.generated_at)) {
-      doc = remote;
-      persistDisk(kind, universe, remote);
-      break;
-    }
-    // Remote matches what we have — still fresh enough to re-stamp.
-    break;
+  // Stale-while-revalidate: if disk/mem already has a doc, return immediately (0ms)
+  // and refresh in the background instead of blocking interactive requests up to 15s.
+  if (doc) {
+    mem.set(key, { doc, fetchedAt: now });
+    revalidateDoc(kind, universe, doc).catch(() => {});
+    return doc;
   }
 
+  doc = await revalidateDoc(kind, universe, null);
   mem.set(key, { doc, fetchedAt: now });
-  if (doc && doc.generated_at !== entry?.doc?.generated_at) {
-    console.log(`📈 TimesFM ${kind} [${universe}] as of ${doc.generated_at}`);
-  }
   return doc;
 }
 

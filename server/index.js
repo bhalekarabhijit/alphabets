@@ -1,19 +1,23 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 import { getQuote, getQuotesBatch, getFundamentals, getHistoricalData, searchTickers, getYahooNews, getUniverseInfo, getNewListings } from './services/yahooFinance.js';
 import { getMarketSnapshot, getScreeningBundle, getSnapshotQuotes, getSnapshotTechnicals } from './services/marketData.js';
 import { buildQuantView } from './services/quantView.js';
 import { computeIndicators } from './services/technicalAnalysis.js';
 import { initOpenRouter, analyzeStock, deepDailyPickAnalysis } from './services/geminiAnalyzer.js';
-import { cached, TTL } from './services/cache.js';
+import { cached, cacheSet, TTL } from './services/cache.js';
 import { getForecast, getTimesfmPicks, getUniverseStatus, UNIVERSES } from './services/timesfmForecast.js';
 import { screenStraddles } from './services/straddle.js';
 import { loadRepoJson } from './services/repoJson.js';
 import { buildBrief } from './services/portfolio.js';
 import { askAlphabets } from './services/geminiAnalyzer.js';
 
-dotenv.config();
+const __dirname = dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: join(__dirname, '.env') });
+dotenv.config(); // fallback to CWD .env if present
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -34,7 +38,7 @@ const NIFTY_50 = [
   'LT.NS', 'AXISBANK.NS', 'ASIANPAINT.NS', 'MARUTI.NS', 'SUNPHARMA.NS',
   'TITAN.NS', 'BAJFINANCE.NS', 'HCLTECH.NS', 'WIPRO.NS', 'ULTRACEMCO.NS',
   'TATASTEEL.NS', 'JSWSTEEL.NS', 'NTPC.NS', 'POWERGRID.NS', 'ONGC.NS',
-  'M&M.NS', 'TATAMOTORS.NS', 'ADANIPORTS.NS', 'TECHM.NS', 'COALINDIA.NS',
+  'M&M.NS', 'TMPV.NS', 'ADANIPORTS.NS', 'TECHM.NS', 'COALINDIA.NS',
   'ADANIENT.NS', 'BPCL.NS', 'DIVISLAB.NS', 'DRREDDY.NS', 'CIPLA.NS',
   'GRASIM.NS', 'HEROMOTOCO.NS', 'EICHERMOT.NS', 'BRITANNIA.NS', 'NESTLEIND.NS',
   'APOLLOHOSP.NS', 'SBILIFE.NS', 'BAJAJFINSV.NS', 'INDUSINDBK.NS', 'HDFCLIFE.NS',
@@ -206,28 +210,37 @@ app.post('/api/watchlist/scan', async (req, res) => {
     // One batched request warms the quote cache for the bundles below.
     await getQuotesBatch(tickers);
 
+    // Watchlist only needs quote + intraday technicals (skip fundamentals & news).
     const results = [];
-    for (const ticker of tickers) {
-      try {
-        const bundle = await getScreeningBundle(ticker, { period: 'intraday', news: false });
-        const { quote, technicals } = bundle;
+    for (let i = 0; i < tickers.length; i += 4) {
+      const batch = tickers.slice(i, i + 4);
+      const batchRes = await Promise.all(batch.map(async (ticker) => {
+        try {
+          const bundle = await getScreeningBundle(ticker, {
+            period: 'intraday',
+            news: false,
+            skipFundamentals: true,
+          });
+          const { quote, technicals } = bundle;
 
-        results.push({
-          ticker: ticker.toUpperCase(),
-          name: quote.name,
-          price: quote.price,
-          change: quote.changePercent,
-          signal: technicals.signals.summary.overall,
-          buySignals: technicals.signals.summary.buy,
-          sellSignals: technicals.signals.summary.sell,
-          rsi: technicals.current.rsi,
-        });
-      } catch (e) {
-        results.push({
-          ticker: ticker.toUpperCase(),
-          error: e.message,
-        });
-      }
+          return {
+            ticker: ticker.toUpperCase(),
+            name: quote.name,
+            price: quote.price,
+            change: quote.changePercent,
+            signal: technicals.signals.summary.overall,
+            buySignals: technicals.signals.summary.buy,
+            sellSignals: technicals.signals.summary.sell,
+            rsi: technicals.current.rsi,
+          };
+        } catch (e) {
+          return {
+            ticker: ticker.toUpperCase(),
+            error: e.message,
+          };
+        }
+      }));
+      results.push(...batchRes);
     }
 
     res.json({ success: true, data: results });
@@ -261,10 +274,14 @@ async function computeDailyPick() {
   const snapQuotes = await getSnapshotQuotes();
   if (snapQuotes) {
     console.log(`   Screening ${NIFTY_50.length} Nifty 50 stocks (snapshot ${snapQuotes.asOf})...`);
-    // Snapshot map is keyed by symbol; restore the symbol field.
+    // Snapshot map is keyed by symbol; restore the symbol field and warm quote cache.
     allQuotes = NIFTY_50
       .filter(t => snapQuotes.quotes[t] && snapQuotes.quotes[t].price > 0)
-      .map(t => ({ symbol: t, ...snapQuotes.quotes[t] }));
+      .map(t => {
+        const q = { symbol: t, ...snapQuotes.quotes[t] };
+        cacheSet(`quote:${t}`, q, TTL.QUOTE);
+        return q;
+      });
   } else {
     console.log(`   Screening ${NIFTY_50.length} Nifty 50 stocks (1 batched request)...`);
     allQuotes = await getQuotesBatch(NIFTY_50);
@@ -291,40 +308,45 @@ async function computeDailyPick() {
   if (snapTech) console.log(`   Using snapshot technicals (${snapTech.asOf})`);
 
   const candidates = [];
-  for (const ticker of screened) {
-    try {
-      // Snapshot technicals skip the live chart fetch for this ticker.
-      const snapT = snapTech?.technicals?.[ticker] || null;
-      const bundle = await getScreeningBundle(ticker, { period: '1d', news: true, timesfm: true, skipHistory: !!snapT });
-      const technicals = snapT || bundle.technicals;
-      const { quote, fundamentals, news, timesfm } = bundle;
-      const volumeRatio = quote.avgVolume > 0 ? (quote.volume / quote.avgVolume) * 100 : 100;
-      let marketCapFormatted = 'N/A';
-      if (quote.marketCap) {
-        if (quote.marketCap >= 1e12) marketCapFormatted = (quote.marketCap / 1e12).toFixed(2) + 'T';
-        else if (quote.marketCap >= 1e9) marketCapFormatted = (quote.marketCap / 1e9).toFixed(2) + 'B';
-        else marketCapFormatted = (quote.marketCap / 1e6).toFixed(2) + 'M';
-      }
+  for (let i = 0; i < screened.length; i += 3) {
+    const batch = screened.slice(i, i + 3);
+    const batchResults = await Promise.all(batch.map(async (ticker) => {
+      try {
+        // Snapshot technicals skip the live chart fetch for this ticker.
+        const snapT = snapTech?.technicals?.[ticker] || null;
+        const bundle = await getScreeningBundle(ticker, { period: '1d', news: true, timesfm: true, skipHistory: !!snapT });
+        const technicals = snapT || bundle.technicals;
+        const { quote, fundamentals, news, timesfm } = bundle;
+        const volumeRatio = quote.avgVolume > 0 ? (quote.volume / quote.avgVolume) * 100 : 100;
+        let marketCapFormatted = 'N/A';
+        if (quote.marketCap) {
+          if (quote.marketCap >= 1e12) marketCapFormatted = (quote.marketCap / 1e12).toFixed(2) + 'T';
+          else if (quote.marketCap >= 1e9) marketCapFormatted = (quote.marketCap / 1e9).toFixed(2) + 'B';
+          else marketCapFormatted = (quote.marketCap / 1e6).toFixed(2) + 'M';
+        }
 
-      candidates.push({
-        ticker,
-        name: quote.name,
-        price: quote.price,
-        changePercent: quote.changePercent,
-        volumeRatio,
-        marketCap: quote.marketCap,
-        marketCapFormatted,
-        fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh,
-        fiftyTwoWeekLow: quote.fiftyTwoWeekLow,
-        fundamentals,
-        technicals,
-        news: news || [],
-        timesfm: timesfm || null,
-        quantView: buildQuantView({ quote, history: bundle.history, timesfm, technicals }),
-      });
-    } catch (e) {
-      console.warn(`   ⚠️ Skipping ${ticker}: ${e.message}`);
-    }
+        return {
+          ticker,
+          name: quote.name,
+          price: quote.price,
+          changePercent: quote.changePercent,
+          volumeRatio,
+          marketCap: quote.marketCap,
+          marketCapFormatted,
+          fiftyTwoWeekHigh: quote.fiftyTwoWeekHigh,
+          fiftyTwoWeekLow: quote.fiftyTwoWeekLow,
+          fundamentals,
+          technicals,
+          news: news || [],
+          timesfm: timesfm || null,
+          quantView: buildQuantView({ quote, history: bundle.history, timesfm, technicals }),
+        };
+      } catch (e) {
+        console.warn(`   ⚠️ Skipping ${ticker}: ${e.message}`);
+        return null;
+      }
+    }));
+    candidates.push(...batchResults.filter(Boolean));
   }
 
   console.log(`   ✅ Full data for ${candidates.length} candidates`);

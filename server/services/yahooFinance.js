@@ -2,8 +2,14 @@ import YahooFinance from 'yahoo-finance2';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { cached, cacheGet, cacheSet, TTL } from './cache.js';
-import { getNSEQuote, getNSEHistory, getDownstoxFundamentals } from './fallbackProviders.js';
+import { cached, cacheGet, cacheGetStale, cacheSet, marketTtl, TTL } from './cache.js';
+import {
+  getNSEQuote,
+  getNSEHistory,
+  getDownstoxQuote,
+  getDownstoxFundamentals,
+  getGoogleNews,
+} from './fallbackProviders.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -189,13 +195,22 @@ function buildSearchIndex(stocks) {
   }
 }
 
+const TICKER_ALIASES = {
+  'ZOMATO.NS': 'ETERNAL.NS',
+  'ZOMATO.BO': 'ETERNAL.BO',
+  'TATAMOTORS.NS': 'TMPV.NS',
+  'TATAMOTORS.BO': 'TMPV.BO',
+  'MOTHERSUMI.NS': 'MOTHERSON.NS',
+  'MOTHERSUMI.BO': 'MOTHERSON.BO',
+};
+
 function formatTicker(ticker) {
   let t = ticker.toUpperCase().trim();
   if (t.startsWith('^')) return t; // index symbols like ^NSEI pass through
   if (!t.includes('.') && !t.includes('-')) {
-    return `${t}.NS`;
+    t = `${t}.NS`;
   }
-  return t;
+  return TICKER_ALIASES[t] || t;
 }
 
 function seededRandom(seedStr) {
@@ -205,28 +220,107 @@ function seededRandom(seedStr) {
   return ((h ^ h >>> 16) >>> 0) / 4294967296;
 }
 
-let yahooRateLimited = false;
-let yahooCooldownUntil = 0;
-const YAHOO_COOLDOWN_MS = 30 * 1000; // 30 seconds (reduced from 5m to avoid locking all stocks out)
+// Separate rate-limit windows: Yahoo crumb endpoints (quote/quoteSummary/search)
+// throttle/401 far more aggressively than v8 chart endpoints.
+let crumbCooldownUntil = 0;
+let chartCooldownUntil = 0;
+const YAHOO_COOLDOWN_MS = 30 * 1000;
 
-function isYahooAvailable() {
-  if (!yahooRateLimited) return true;
-  if (Date.now() > yahooCooldownUntil) {
-    console.log('🔄 Yahoo Finance cooldown expired, retrying...');
-    yahooRateLimited = false;
-    return true;
-  }
-  return false;
+function isCrumbAvailable() {
+  return Date.now() > crumbCooldownUntil;
 }
 
-function handleYahooError(error, context) {
-  if (error.message.includes('429') || error.message.includes('Too Many Requests')) {
-    yahooRateLimited = true;
-    yahooCooldownUntil = Date.now() + YAHOO_COOLDOWN_MS;
-    console.warn(`⚠️  Yahoo Finance rate limited (${context}). Cooldown for ${YAHOO_COOLDOWN_MS / 60000}min.`);
+function isChartAvailable() {
+  return Date.now() > chartCooldownUntil;
+}
+
+function isYahooAvailable() {
+  return isCrumbAvailable();
+}
+
+function handleYahooError(error, context, channel = 'crumb') {
+  const msg = error?.message || String(error);
+  const isRateLimit = msg.includes('429') || msg.includes('Too Many Requests');
+  const isCrumbErr = msg.includes('crumb') || msg.includes('401') || msg.includes('Unauthorized');
+  if (isRateLimit || isCrumbErr) {
+    if (channel === 'chart') {
+      chartCooldownUntil = Date.now() + YAHOO_COOLDOWN_MS;
+    } else {
+      crumbCooldownUntil = Date.now() + YAHOO_COOLDOWN_MS;
+    }
+    console.warn(`⚠️  Yahoo Finance ${isRateLimit ? 'rate limited' : 'auth error'} (${channel}/${context}). Cooldown 30s.`);
   } else {
-    console.error(`Yahoo Finance error (${context}):`, error.message);
+    console.error(`Yahoo Finance error (${context}):`, msg);
   }
+}
+
+// Lightweight concurrency queue + pacer for Yahoo requests (max 2 in-flight, >=120ms apart)
+// to avoid bursting Yahoo from parallel Promise.all calls and triggering 429s.
+const YAHOO_MAX_CONCURRENCY = 2;
+const YAHOO_MIN_SPACING_MS = 120;
+let yahooActive = 0;
+let yahooLastStart = 0;
+const yahooQueue = [];
+
+function drainYahooQueue() {
+  while (yahooActive < YAHOO_MAX_CONCURRENCY && yahooQueue.length > 0) {
+    const now = Date.now();
+    const wait = Math.max(0, yahooLastStart + YAHOO_MIN_SPACING_MS - now);
+    if (wait > 0) {
+      setTimeout(drainYahooQueue, wait);
+      return;
+    }
+    const job = yahooQueue.shift();
+    yahooActive++;
+    yahooLastStart = Date.now();
+    Promise.resolve()
+      .then(job.fn)
+      .then(job.resolve, job.reject)
+      .finally(() => {
+        yahooActive--;
+        drainYahooQueue();
+      });
+  }
+}
+
+function scheduleYahoo(fn) {
+  return new Promise((resolve, reject) => {
+    yahooQueue.push({ fn, resolve, reject });
+    drainYahooQueue();
+  });
+}
+
+// Direct v8 chart fetch rotating query1/query2 with zero cookie/crumb dependency.
+const YAHOO_CHART_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+let chartHostIdx = 0;
+
+async function fetchDirectYahooChart(ticker, range = '1y', interval = '1d') {
+  for (let i = 0; i < YAHOO_CHART_HOSTS.length; i++) {
+    const host = YAHOO_CHART_HOSTS[(chartHostIdx + i) % YAHOO_CHART_HOSTS.length];
+    const url = `https://${host}/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`;
+    try {
+      const res = await scheduleYahoo(() => fetch(url, {
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'application/json',
+        },
+      }));
+      if (res.status === 429) {
+        chartCooldownUntil = Date.now() + YAHOO_COOLDOWN_MS;
+        continue;
+      }
+      if (!res.ok) continue;
+      const json = await res.json();
+      const result = json?.chart?.result?.[0];
+      if (!result) continue;
+      chartHostIdx = (chartHostIdx + i + 1) % YAHOO_CHART_HOSTS.length;
+      return result;
+    } catch {
+      // try next host
+    }
+  }
+  return null;
 }
 
 // Source ledger: history/news return bare arrays, so each fetch records
@@ -241,9 +335,22 @@ export function getLastSource(key) {
   return sourceLedger.get(key) || 'unknown';
 }
 
+function attachArraySource(arr, source) {
+  if (Array.isArray(arr)) {
+    try {
+      Object.defineProperty(arr, '_source', { value: source, enumerable: false, configurable: true });
+    } catch { /* ignore */ }
+  }
+  return arr;
+}
+
 export async function getQuote(roughTicker) {
   const ticker = formatTicker(roughTicker);
-  return cached(`quote:${ticker}`, TTL.QUOTE, () => fetchQuoteWithFallback(ticker));
+  return cached(
+    `quote:${ticker}`,
+    () => marketTtl(TTL.QUOTE, 30 * 60 * 1000),
+    () => fetchQuoteWithFallback(ticker)
+  );
 }
 
 // Batched quotes: ONE Yahoo HTTP request for many symbols (quote endpoint
@@ -253,6 +360,7 @@ export async function getQuotesBatch(roughTickers) {
   const tickers = [...new Set(roughTickers.map(formatTicker))];
   const results = new Map();
   const missing = [];
+  const quoteTtl = marketTtl(TTL.QUOTE, 30 * 60 * 1000);
 
   for (const t of tickers) {
     const hit = cacheGet(`quote:${t}`);
@@ -260,34 +368,54 @@ export async function getQuotesBatch(roughTickers) {
     else missing.push(t);
   }
 
-  if (missing.length && isYahooAvailable()) {
+  if (missing.length && isCrumbAvailable()) {
     try {
-      const quotes = await yf.quote(missing);
+      const quotes = await scheduleYahoo(() => yf.quote(missing));
       const list = Array.isArray(quotes) ? quotes : [quotes];
       for (const q of list) {
         if (!q || !q.regularMarketPrice) continue;
+        stashQuoteFundamentals(q.symbol, q);
         const mapped = mapYahooQuote(q, q.symbol);
         results.set(mapped.symbol, mapped);
-        cacheSet(`quote:${mapped.symbol}`, mapped, TTL.QUOTE);
+        cacheSet(`quote:${mapped.symbol}`, mapped, quoteTtl);
       }
     } catch (error) {
-      handleYahooError(error, 'batch quote');
+      handleYahooError(error, 'batch quote', 'crumb');
     }
   }
 
-  // Fill gaps (cache miss + batch miss) via the normal single path,
-  // which itself falls back to NSE then synthetic.
-  for (const t of missing) {
-    if (!results.has(t)) {
+  // Fill gaps (cache miss + batch miss) in small parallel batches via fallback chain.
+  const remaining = missing.filter((t) => !results.has(t));
+  for (let i = 0; i < remaining.length; i += 4) {
+    const chunk = remaining.slice(i, i + 4);
+    await Promise.all(chunk.map(async (t) => {
       try {
         results.set(t, await getQuote(t));
       } catch (e) {
         console.error(`Quote failed for ${t}: ${e.message}`);
       }
-    }
+    }));
   }
 
   return tickers.map((t) => results.get(t)).filter(Boolean);
+}
+
+function stashQuoteFundamentals(ticker, q) {
+  if (!ticker || !q) return;
+  const hasAny = q.trailingPE || q.forwardPE || q.priceToBook || q.epsTrailingTwelveMonths || q.marketCap;
+  if (!hasAny) return;
+  cacheSet(`qfund:${ticker}`, {
+    trailingPE: q.trailingPE ?? null,
+    forwardPE: q.forwardPE ?? null,
+    priceToBook: q.priceToBook ?? null,
+    eps: q.epsTrailingTwelveMonths ?? null,
+    forwardEps: q.epsForward ?? null,
+    bookValue: q.bookValue ?? null,
+    dividendYield: q.dividendYield != null ? q.dividendYield / 100 : null,
+    sharesOutstanding: q.sharesOutstanding ?? null,
+    marketCap: q.marketCap ?? null,
+    source: 'yahoo',
+  }, TTL.FUNDAMENTALS);
 }
 
 function mapYahooQuote(quote, ticker) {
@@ -321,42 +449,65 @@ function mapYahooQuote(quote, ticker) {
 }
 
 async function fetchQuoteWithFallback(ticker) {
-  if (isYahooAvailable()) {
+  if (isCrumbAvailable()) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const quote = await yf.quote(ticker);
+        const quote = await scheduleYahoo(() => yf.quote(ticker));
 
         if (!quote || !quote.regularMarketPrice) {
           throw new Error(`No data found for ${ticker}`);
         }
 
+        stashQuoteFundamentals(quote.symbol || ticker, quote);
         return mapYahooQuote(quote, ticker);
       } catch (error) {
-        if (attempt === 1 && !error.message.includes('429')) {
-          continue; // quick retry on transient socket / cookie error
+        if (attempt === 1 && !error.message.includes('429') && !error.message.includes('crumb')) {
+          continue; // quick retry on transient socket error
         }
-        handleYahooError(error, `quote ${ticker}`);
+        handleYahooError(error, `quote ${ticker}`, 'crumb');
         break;
       }
     }
   }
 
-  // Fallback 1: NSE direct (official exchange feed, no Yahoo involved)
+  // Fallback 1: Direct Yahoo v8 chart meta (no crumb/cookies needed; works on cloud hosts like Render)
+  if (isChartAvailable()) {
+    try {
+      const direct = await fetchDirectYahooChart(ticker, '5d', '1d');
+      if (direct?.meta?.regularMarketPrice) {
+        console.log(`  ↪ ${ticker} quote via direct Yahoo v8 chart meta`);
+        return mapChartMetaQuote(direct.meta, ticker);
+      }
+      const chart = await scheduleYahoo(() => yf.chart(ticker, { period1: new Date(Date.now() - 7 * 86400000) }));
+      if (chart?.meta?.regularMarketPrice) {
+        console.log(`  ↪ ${ticker} quote via Yahoo Chart meta fallback`);
+        return mapChartMetaQuote(chart.meta, ticker);
+      }
+    } catch (error) {
+      handleYahooError(error, `chart-quote ${ticker}`, 'chart');
+    }
+  }
+
+  // Fallback 2: Downstox free public API (fast, works for NSE, BSE & new IPOs)
+  const dsQuote = await getDownstoxQuote(ticker);
+  if (dsQuote) {
+    console.log(`  ↪ ${ticker} quote via Downstox fallback`);
+    return dsQuote;
+  }
+
+  // Fallback 3: NSE direct (official exchange feed, no Yahoo involved)
   const nseQuote = await getNSEQuote(ticker);
   if (nseQuote) {
     console.log(`  ↪ ${ticker} quote via NSE direct fallback`);
     return nseQuote;
   }
 
-  // Fallback 2: Yahoo Chart meta (does not require a crumb / cookies; works on cloud hosts like Render)
-  try {
-    const chart = await yf.chart(ticker, { period1: new Date(Date.now() - 7 * 86400000) });
-    const meta = chart?.meta;
-    if (meta && meta.regularMarketPrice) {
-      console.log(`  ↪ ${ticker} quote via Yahoo Chart meta fallback`);
-      return mapChartMetaQuote(meta, ticker);
-    }
-  } catch { /* proceed to synthetic */ }
+  // Fallback 4: Last known real cached quote (better than synthetic when upstream blips)
+  const stale = cacheGetStale(`quote:${ticker}`);
+  if (stale) {
+    console.warn(`  ↪ ${ticker} quote via stale real cache`);
+    return { ...stale, _stale: true, source: 'stale-cache' };
+  }
 
   // No fake live quote. Synthetic is preserved only for explicitly tagged
   // educational/history fallbacks, never for /api/analyze decisions.
@@ -427,22 +578,36 @@ export async function getFundamentals(roughTicker) {
   return cached(`fund:${ticker}`, TTL.FUNDAMENTALS, () => fetchFundamentalsWithFallback(ticker));
 }
 
+function mergeFundamentals(primary, secondary) {
+  if (!primary) return secondary;
+  if (!secondary) return primary;
+  const merged = { ...primary };
+  for (const [k, v] of Object.entries(secondary)) {
+    if (k === 'source' || k === '_synthetic' || k === '_stale') continue;
+    if ((merged[k] === null || merged[k] === undefined) && v !== null && v !== undefined) {
+      merged[k] = v;
+    }
+  }
+  return merged;
+}
+
 async function fetchFundamentalsWithFallback(ticker) {
-  if (isYahooAvailable()) {
+  let yahooFund = null;
+  if (isCrumbAvailable()) {
     try {
-      const modules = await yf.quoteSummary(ticker, {
+      const modules = await scheduleYahoo(() => yf.quoteSummary(ticker, {
         modules: [
           'financialData',
           'defaultKeyStatistics',
           'summaryDetail',
         ],
-      });
+      }));
 
       const fd = modules.financialData || {};
       const sd = modules.summaryDetail || {};
       const ks = modules.defaultKeyStatistics || {};
 
-      return {
+      yahooFund = {
         trailingPE: sd.trailingPE || null,
         forwardPE: sd.forwardPE || null,
         pegRatio: sd.pegRatio || null,
@@ -458,14 +623,14 @@ async function fetchFundamentalsWithFallback(ticker) {
         returnOnAssets: fd.returnOnAssets || null,
         revenueGrowth: fd.revenueGrowth || null,
         earningsGrowth: fd.earningsGrowth || null,
-        eps: fd.currentPrice ? (fd.currentPrice / (sd.trailingPE || 1)) : null,
-        forwardEps: fd.targetMeanPrice ? (fd.targetMeanPrice / (sd.forwardPE || 1)) : null,
+        eps: ks.trailingEps ?? (fd.currentPrice && sd.trailingPE > 0 ? fd.currentPrice / sd.trailingPE : null),
+        forwardEps: ks.forwardEps ?? (fd.targetMeanPrice && sd.forwardPE > 0 ? fd.targetMeanPrice / sd.forwardPE : null),
         debtToEquity: fd.debtToEquity || null,
         currentRatio: fd.currentRatio || null,
         quickRatio: fd.quickRatio || null,
         totalCash: fd.totalCash || null,
         totalDebt: fd.totalDebt || null,
-        bookValue: sd.bookValue || null,
+        bookValue: sd.bookValue || ks.bookValue || null,
         dividendYield: sd.dividendYield || null,
         payoutRatio: sd.payoutRatio || null,
         targetMeanPrice: fd.targetMeanPrice || null,
@@ -481,16 +646,32 @@ async function fetchFundamentalsWithFallback(ticker) {
         source: 'yahoo',
       };
     } catch (error) {
-      handleYahooError(error, `fundamentals ${ticker}`);
+      handleYahooError(error, `fundamentals ${ticker}`, 'crumb');
     }
   }
 
-  // Fallback: Downstox free API (no key). Partial coverage (PE/ROE/PB/
-  // div/mcap/sector) but real data — far better than synthetic.
-  const ds = await getDownstoxFundamentals(ticker);
+  // Enrich partial Yahoo fundamentals (e.g. missing P/B, bookValue, sector, marketCap)
+  // or recover completely via Downstox free API.
+  const needDownstox = !yahooFund || yahooFund.priceToBook == null || yahooFund.trailingPE == null || yahooFund.marketCap == null;
+  const ds = needDownstox ? await getDownstoxFundamentals(ticker) : null;
+  const qFund = cacheGet(`qfund:${ticker}`) || null;
+
+  if (yahooFund) {
+    return mergeFundamentals(mergeFundamentals(yahooFund, qFund), ds);
+  }
   if (ds) {
     console.log(`  ↪ ${ticker} fundamentals via Downstox fallback`);
-    return ds;
+    return mergeFundamentals(ds, qFund);
+  }
+  if (qFund) {
+    console.log(`  ↪ ${ticker} fundamentals via Yahoo quote cache`);
+    return qFund;
+  }
+
+  const stale = cacheGetStale(`fund:${ticker}`);
+  if (stale) {
+    console.warn(`  ↪ ${ticker} fundamentals via stale real cache`);
+    return { ...stale, _stale: true, source: 'stale-cache' };
   }
 
   return getSyntheticFundamentals(ticker);
@@ -540,69 +721,109 @@ function getSyntheticFundamentals(ticker) {
 
 export async function getHistoricalData(roughTicker, period = '1d') {
   const ticker = formatTicker(roughTicker);
-  const ttl = period === 'intraday' ? TTL.CHART_INTRADAY : TTL.CHART_DAILY;
-  return cached(`hist:${ticker}:${period}`, ttl, () => fetchHistoryWithFallback(ticker, period));
+  const ttlFn = () => period === 'intraday'
+    ? marketTtl(TTL.CHART_INTRADAY, 30 * 60 * 1000)
+    : marketTtl(TTL.CHART_DAILY, 4 * 60 * 60 * 1000);
+  return cached(`hist:${ticker}:${period}`, ttlFn, () => fetchHistoryWithFallback(ticker, period));
+}
+
+function periodParams(period) {
+  const now = new Date();
+  if (period === 'intraday') return { startDate: new Date(now.getTime() - 5 * 86400000), interval: '15m', range: '5d', now };
+  if (period === '1w') return { startDate: new Date(now.getTime() - 7 * 86400000), interval: '30m', range: '5d', now };
+  if (period === '1mo') return { startDate: new Date(now.getTime() - 30 * 86400000), interval: '1d', range: '1mo', now };
+  if (period === '3mo') return { startDate: new Date(now.getTime() - 90 * 86400000), interval: '1d', range: '3mo', now };
+  return { startDate: new Date(now.getTime() - 365 * 86400000), interval: '1d', range: '1y', now };
+}
+
+function sanitizeBars(rawBars) {
+  return rawBars
+    .filter(b => b && b.close != null && Number.isFinite(Number(b.close)))
+    .map(b => {
+      const close = Number(b.close);
+      return {
+        date: b.date,
+        open: b.open != null && Number.isFinite(Number(b.open)) ? Number(b.open) : close,
+        high: b.high != null && Number.isFinite(Number(b.high)) ? Number(b.high) : close,
+        low: b.low != null && Number.isFinite(Number(b.low)) ? Number(b.low) : close,
+        close,
+        volume: Number(b.volume) || 0,
+      };
+    });
 }
 
 async function fetchHistoryWithFallback(ticker, period) {
-  if (isYahooAvailable()) {
+  const { startDate, interval, range, now } = periodParams(period);
+
+  if (isChartAvailable()) {
     try {
-      const now = new Date();
-      let startDate;
-      let interval;
-
-      if (period === 'intraday') {
-        startDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
-        interval = '15m';
-      } else if (period === '1w') {
-        startDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        interval = '30m';
-      } else if (period === '1mo') {
-        startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-        interval = '1d';
-      } else if (period === '3mo') {
-        startDate = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
-        interval = '1d';
-      } else {
-        startDate = new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
-        interval = '1d';
-      }
-
-      const history = await yf.chart(ticker, {
+      const history = await scheduleYahoo(() => yf.chart(ticker, {
         period1: startDate,
         period2: now,
-        interval: interval,
-      });
-
-      if (!history || !history.quotes || history.quotes.length === 0) {
-        throw new Error(`No historical data for ${ticker}`);
-      }
-
-      recordSource(`hist:${ticker}:${period}`, 'yahoo');
-      return history.quotes.map(bar => ({
-        date: bar.date.toISOString ? bar.date.toISOString() : new Date(bar.date).toISOString(),
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-        volume: bar.volume || 0,
+        interval,
       }));
+
+      if (history?.quotes?.length) {
+        const clean = sanitizeBars(history.quotes.map(bar => ({
+          date: bar.date.toISOString ? bar.date.toISOString() : new Date(bar.date).toISOString(),
+          open: bar.open,
+          high: bar.high,
+          low: bar.low,
+          close: bar.close,
+          volume: bar.volume,
+        })));
+        if (clean.length) {
+          recordSource(`hist:${ticker}:${period}`, 'yahoo');
+          return attachArraySource(clean, 'yahoo');
+        }
+      }
     } catch (error) {
-      handleYahooError(error, `history ${ticker}`);
+      handleYahooError(error, `history ${ticker}`, 'chart');
     }
+
+    // Fallback 1: direct v8 chart fetch rotating query1/query2 (no cookie/crumb dependency)
+    try {
+      const direct = await fetchDirectYahooChart(ticker, range, interval);
+      const ts = direct?.timestamp || [];
+      const q = direct?.indicators?.quote?.[0] || {};
+      if (ts.length && Array.isArray(q.close)) {
+        const raw = ts.map((sec, i) => ({
+          date: new Date(sec * 1000).toISOString(),
+          open: q.open?.[i],
+          high: q.high?.[i],
+          low: q.low?.[i],
+          close: q.close[i],
+          volume: q.volume?.[i],
+        }));
+        const clean = sanitizeBars(raw);
+        if (clean.length) {
+          console.log(`  ↪ ${ticker} history via direct Yahoo v8 chart`);
+          recordSource(`hist:${ticker}:${period}`, 'yahoo');
+          return attachArraySource(clean, 'yahoo');
+        }
+      }
+    } catch { /* try NSE next */ }
   }
 
-  // Fallback: NSE charting API (daily bars only — used for intraday too,
+  // Fallback 2: NSE charting API (daily bars only — used for intraday too,
   // technicals degrade gracefully to daily).
   const nseHist = await getNSEHistory(ticker);
   if (nseHist) {
     console.log(`  ↪ ${ticker} history via NSE direct fallback`);
     recordSource(`hist:${ticker}:${period}`, 'nse');
-    return nseHist;
+    return attachArraySource(nseHist, 'nse');
+  }
+
+  // Fallback 3: Last known real cached history
+  const stale = cacheGetStale(`hist:${ticker}:${period}`);
+  if (stale && stale.length) {
+    console.warn(`  ↪ ${ticker} history via stale real cache`);
+    recordSource(`hist:${ticker}:${period}`, 'stale-cache');
+    return attachArraySource(stale, 'stale-cache');
   }
 
   recordSource(`hist:${ticker}:${period}`, 'synthetic');
-  return getSyntheticHistorical(ticker, period);
+  return attachArraySource(getSyntheticHistorical(ticker, period), 'synthetic');
 }
 
 function getSyntheticHistorical(ticker, period = '1d') {
@@ -697,55 +918,48 @@ export async function getYahooNews(roughTicker) {
   return cached(`news:${ticker}`, TTL.NEWS, () => fetchNewsWithFallback(ticker));
 }
 
+function resolveCompanyName(bare) {
+  loadNSEStocks();
+  if (!searchIndex && nseStocksCache?.length) buildSearchIndex(nseStocksCache);
+  return searchIndex?.bySymbol?.get(bare)?.name || bare;
+}
+
 async function fetchNewsWithFallback(ticker) {
-  if (isYahooAvailable()) {
+  const bare = ticker.replace(/\.NS$/, '').replace(/\.BO$/, '');
+  const companyName = resolveCompanyName(bare);
+
+  // Primary: Google News RSS (India) — zero Yahoo rate-limit usage & relevant Indian equity news
+  const gNews = await getGoogleNews(companyName !== bare ? `${companyName} ${bare}` : bare);
+  if (gNews && gNews.length > 0) {
+    recordSource(`news:${ticker}`, 'google-news');
+    return attachArraySource(gNews, 'google-news');
+  }
+
+  // Secondary: Yahoo Finance search news
+  if (isCrumbAvailable()) {
     try {
-      // Search the bare symbol (v4 matches names better without .NS suffix).
-      const bare = ticker.replace(/\.NS$/, '').replace(/\.BO$/, '');
-      const results = await yf.search(bare, { newsCount: 5 });
+      const results = await scheduleYahoo(() => yf.search(`${bare} NSE`, { newsCount: 5 }));
 
-      if (!results || !results.news || results.news.length === 0) {
-        recordSource(`news:${ticker}`, 'yahoo-empty');
-        return [];
+      if (results?.news?.length) {
+        recordSource(`news:${ticker}`, 'yahoo');
+        return attachArraySource(results.news.map(item => ({
+          headline: item.title || 'No headline',
+          source: item.publisher || 'Unknown',
+          url: item.link || '#',
+          datetime: new Date(item.providerPublishTime * 1000).toISOString(),
+          image: item.thumbnail?.resolutions?.[0]?.url || null,
+        })), 'yahoo');
       }
-
-      recordSource(`news:${ticker}`, 'yahoo');
-      return results.news.map(item => ({
-        headline: item.title || 'No headline',
-        source: item.publisher || 'Unknown',
-        url: item.link || '#',
-        datetime: new Date(item.providerPublishTime * 1000).toISOString(),
-        image: item.thumbnail?.resolutions?.[0]?.url || null,
-      }));
     } catch (error) {
-      handleYahooError(error, `news ${ticker}`);
+      handleYahooError(error, `news ${ticker}`, 'crumb');
     }
   }
 
-  recordSource(`news:${ticker}`, 'synthetic');
-  return [
-    {
-      headline: `${ticker.split('.')[0]} Announces Major Expansion in Emerging Markets`,
-      source: 'Economic Times',
-      url: 'https://economictimes.indiatimes.com/',
-      datetime: new Date(Date.now() - 3600000 * 2).toISOString(),
-    },
-    {
-      headline: `Analysts Upgrade ${ticker.split('.')[0]} Following Strong Quarterly Core Growth`,
-      source: 'Moneycontrol',
-      url: 'https://moneycontrol.com/',
-      datetime: new Date(Date.now() - 3600000 * 12).toISOString(),
-    },
-    {
-      headline: `Sector Rotation Benefits ${ticker.split('.')[0]} as Foreign Institutional Investors Increase Stake`,
-      source: 'Mint',
-      url: 'https://livemint.com/',
-      datetime: new Date(Date.now() - 86400000).toISOString(),
-    }
-  ];
+  recordSource(`news:${ticker}`, 'empty');
+  return attachArraySource([], 'empty');
 }
 
 export function resetYahooStatus() {
-  yahooRateLimited = false;
-  yahooCooldownUntil = 0;
+  crumbCooldownUntil = 0;
+  chartCooldownUntil = 0;
 }
