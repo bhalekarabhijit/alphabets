@@ -52,5 +52,14 @@
     "target": 450,
     "stop": 375,
     "confidence": 72
+  },
+  {
+    "date": "2026-11-30",
+    "ticker": "NTPC.NS",
+    "action": "SWING",
+    "entry": 335.35,
+    "target": 365,
+    "stop": 320,
+    "confidence": 72
   }
 ]

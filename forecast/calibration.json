@@ -1,31 +1,31 @@
 {
-  "generated_at": "2026-11-23T19:07:35.531815+00:00",
+  "generated_at": "2026-11-30T20:05:35.303744+00:00",
   "horizon_days": 20,
-  "snapshots_evaluated": 12,
-  "snapshots_pending": 37,
+  "snapshots_evaluated": 17,
+  "snapshots_pending": 36,
   "results": {
     "2026-09-05-next50": {
       "universe": "next50",
       "snapshot_date": "2026-09-05",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
-      "n": 50,
-      "coverage_pct": 74.0,
-      "sign_accuracy_pct": 54.0,
-      "mae_pct": 6.99
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 49,
+      "coverage_pct": 73.5,
+      "sign_accuracy_pct": 53.1,
+      "mae_pct": 7.1
     },
     "2026-09-05-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-05",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 82.0,
-      "sign_accuracy_pct": 46.0,
-      "mae_pct": 6.09
+      "sign_accuracy_pct": 48.0,
+      "mae_pct": 7.26
     },
     "2026-09-05-smallcap50": {
       "universe": "smallcap50",
       "snapshot_date": "2026-09-05",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 74.0,
       "sign_accuracy_pct": 48.0,
@@ -34,83 +34,128 @@
     "2026-09-17-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-17",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
-      "coverage_pct": 82.0,
-      "sign_accuracy_pct": 40.0,
-      "mae_pct": 5.46
+      "coverage_pct": 80.0,
+      "sign_accuracy_pct": 42.0,
+      "mae_pct": 7.14
     },
     "2026-09-18-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-18",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 82.0,
-      "sign_accuracy_pct": 46.0,
-      "mae_pct": 6.09
+      "sign_accuracy_pct": 48.0,
+      "mae_pct": 7.26
     },
     "2026-09-21-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-21",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 62.0,
-      "sign_accuracy_pct": 34.0,
-      "mae_pct": 6.96
+      "sign_accuracy_pct": 36.0,
+      "mae_pct": 8.08
     },
     "2026-09-22-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-22",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 62.0,
-      "sign_accuracy_pct": 44.0,
-      "mae_pct": 7.23
+      "sign_accuracy_pct": 46.0,
+      "mae_pct": 8.45
     },
     "2026-09-23-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-23",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 48.0,
-      "sign_accuracy_pct": 48.0,
-      "mae_pct": 8.82
+      "sign_accuracy_pct": 50.0,
+      "mae_pct": 9.9
     },
     "2026-09-24-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-24",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 54.0,
-      "sign_accuracy_pct": 44.0,
-      "mae_pct": 8.29
+      "sign_accuracy_pct": 46.0,
+      "mae_pct": 9.33
     },
     "2026-09-25-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-25",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 48.0,
-      "sign_accuracy_pct": 38.0,
-      "mae_pct": 9.05
+      "sign_accuracy_pct": 40.0,
+      "mae_pct": 10.17
     },
     "2026-09-28-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-28",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 48.0,
-      "sign_accuracy_pct": 36.0,
-      "mae_pct": 9.05
+      "sign_accuracy_pct": 38.0,
+      "mae_pct": 10.18
     },
     "2026-09-29-nifty50": {
       "universe": "nifty50",
       "snapshot_date": "2026-09-29",
-      "evaluated_at": "2026-11-23T19:07:20.057464+00:00",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
       "n": 50,
       "coverage_pct": 66.0,
-      "sign_accuracy_pct": 34.0,
-      "mae_pct": 7.69
+      "sign_accuracy_pct": 36.0,
+      "mae_pct": 8.78
+    },
+    "2026-09-30-nifty50": {
+      "universe": "nifty50",
+      "snapshot_date": "2026-09-30",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 50,
+      "coverage_pct": 58.0,
+      "sign_accuracy_pct": 42.0,
+      "mae_pct": 8.43
+    },
+    "2026-10-01-nifty50": {
+      "universe": "nifty50",
+      "snapshot_date": "2026-10-01",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 50,
+      "coverage_pct": 74.0,
+      "sign_accuracy_pct": 36.0,
+      "mae_pct": 7.89
+    },
+    "2026-10-02-nifty50": {
+      "universe": "nifty50",
+      "snapshot_date": "2026-10-02",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 50,
+      "coverage_pct": 76.0,
+      "sign_accuracy_pct": 54.0,
+      "mae_pct": 7.49
+    },
+    "2026-10-05-nifty50": {
+      "universe": "nifty50",
+      "snapshot_date": "2026-10-05",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 50,
+      "coverage_pct": 76.0,
+      "sign_accuracy_pct": 54.0,
+      "mae_pct": 7.49
+    },
+    "2026-10-06-nifty50": {
+      "universe": "nifty50",
+      "snapshot_date": "2026-10-06",
+      "evaluated_at": "2026-11-30T20:05:09.038505+00:00",
+      "n": 50,
+      "coverage_pct": 76.0,
+      "sign_accuracy_pct": 56.0,
+      "mae_pct": 6.72
     }
   }
 }
