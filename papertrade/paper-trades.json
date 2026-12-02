@@ -10,9 +10,9 @@
       "entrySpot": 1132.65,
       "entryEdge": 2.03,
       "entryBreakevenPct": 5.86,
-      "lastValue": 60.8,
-      "lastSpot": 1140.7,
-      "lastChecked": "2026-12-01"
+      "lastValue": 57.75,
+      "lastSpot": 1133.5,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -24,9 +24,9 @@
       "entrySpot": 1351,
       "entryEdge": 1.83,
       "entryBreakevenPct": 6.72,
-      "lastValue": 83.05,
-      "lastSpot": 1381,
-      "lastChecked": "2026-12-01"
+      "lastValue": 72.1,
+      "lastSpot": 1349.1,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -38,9 +38,9 @@
       "entrySpot": 4680,
       "entryEdge": 1.68,
       "entryBreakevenPct": 5.71,
-      "lastValue": 232.45,
-      "lastSpot": 4729.3,
-      "lastChecked": "2026-12-01"
+      "lastValue": 243.04999999999998,
+      "lastSpot": 4600.7,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -52,9 +52,9 @@
       "entrySpot": 1585.5,
       "entryEdge": 1.77,
       "entryBreakevenPct": 5.07,
-      "lastValue": 92.9,
-      "lastSpot": 1653.6,
-      "lastChecked": "2026-12-01"
+      "lastValue": 89.25,
+      "lastSpot": 1650,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -66,9 +66,9 @@
       "entrySpot": 1388.6,
       "entryEdge": 1.49,
       "entryBreakevenPct": 6.17,
-      "lastValue": 76.35,
-      "lastSpot": 1411.5,
-      "lastChecked": "2026-12-01"
+      "lastValue": 72.35,
+      "lastSpot": 1408.8,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -80,9 +80,9 @@
       "entrySpot": 2460,
       "entryEdge": 1.43,
       "entryBreakevenPct": 7.39,
-      "lastValue": 195.25,
-      "lastSpot": 2578.9,
-      "lastChecked": "2026-12-01"
+      "lastValue": 178.55,
+      "lastSpot": 2522.3,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -94,9 +94,9 @@
       "entrySpot": 509,
       "entryEdge": 1.42,
       "entryBreakevenPct": 5.27,
-      "lastValue": 26.400000000000002,
-      "lastSpot": 517.75,
-      "lastChecked": "2026-12-01"
+      "lastValue": 25.1,
+      "lastSpot": 519.35,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -108,9 +108,9 @@
       "entrySpot": 1130,
       "entryEdge": 1.3,
       "entryBreakevenPct": 7.69,
-      "lastValue": 87.85,
-      "lastSpot": 1163.4,
-      "lastChecked": "2026-12-01"
+      "lastValue": 79.9,
+      "lastSpot": 1156,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -122,9 +122,9 @@
       "entrySpot": 862,
       "entryEdge": 1.38,
       "entryBreakevenPct": 6.07,
-      "lastValue": 46.5,
-      "lastSpot": 862.35,
-      "lastChecked": "2026-12-01"
+      "lastValue": 43.95,
+      "lastSpot": 858.15,
+      "lastChecked": "2026-12-02"
     },
     {
       "status": "open",
@@ -136,9 +136,23 @@
       "entrySpot": 271.65,
       "entryEdge": 4.86,
       "entryBreakevenPct": 7.4,
-      "lastValue": 20.1,
-      "lastSpot": 271.65,
-      "lastChecked": "2026-12-01"
+      "lastValue": 19.200000000000003,
+      "lastSpot": 262.85,
+      "lastChecked": "2026-12-02"
+    },
+    {
+      "status": "open",
+      "underlying": "BAJFINANCE",
+      "strike": 1080,
+      "expiry": "2026-12-29",
+      "entryDate": "2026-12-02",
+      "entryCost": 67.45,
+      "entrySpot": 1084.8,
+      "entryEdge": 1.65,
+      "entryBreakevenPct": 6.22,
+      "lastValue": 67.45,
+      "lastSpot": 1084.8,
+      "lastChecked": "2026-12-02"
     }
   ],
   "closed": [
@@ -1170,8 +1184,8 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-01",
-    "openCount": 10,
+    "updated": "2026-12-02",
+    "openCount": 11,
     "closedCount": 57,
     "winRate": 47.37,
     "avgPnlPct": 10.17,
