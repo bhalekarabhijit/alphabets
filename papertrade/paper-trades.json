@@ -10,9 +10,9 @@
       "entrySpot": 1132.65,
       "entryEdge": 2.03,
       "entryBreakevenPct": 5.86,
-      "lastValue": 50.4,
-      "lastSpot": 1129.8,
-      "lastChecked": "2026-12-08"
+      "lastValue": 49.65,
+      "lastSpot": 1123,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -24,9 +24,9 @@
       "entrySpot": 1351,
       "entryEdge": 1.83,
       "entryBreakevenPct": 6.72,
-      "lastValue": 63.2,
-      "lastSpot": 1339,
-      "lastChecked": "2026-12-08"
+      "lastValue": 63.35,
+      "lastSpot": 1327.1,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -38,9 +38,9 @@
       "entrySpot": 4680,
       "entryEdge": 1.68,
       "entryBreakevenPct": 5.71,
-      "lastValue": 200.65,
-      "lastSpot": 4668.4,
-      "lastChecked": "2026-12-08"
+      "lastValue": 238.8,
+      "lastSpot": 4828.7,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -52,9 +52,9 @@
       "entrySpot": 1585.5,
       "entryEdge": 1.77,
       "entryBreakevenPct": 5.07,
-      "lastValue": 84.60000000000001,
-      "lastSpot": 1652.2,
-      "lastChecked": "2026-12-08"
+      "lastValue": 98.14999999999999,
+      "lastSpot": 1666.5,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -66,9 +66,9 @@
       "entrySpot": 1388.6,
       "entryEdge": 1.49,
       "entryBreakevenPct": 6.17,
-      "lastValue": 78.5,
-      "lastSpot": 1454,
-      "lastChecked": "2026-12-08"
+      "lastValue": 72.5,
+      "lastSpot": 1427,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -80,9 +80,9 @@
       "entrySpot": 2460,
       "entryEdge": 1.43,
       "entryBreakevenPct": 7.39,
-      "lastValue": 238.35000000000002,
-      "lastSpot": 2664.6,
-      "lastChecked": "2026-12-08"
+      "lastValue": 247,
+      "lastSpot": 2667.1,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -94,9 +94,9 @@
       "entrySpot": 509,
       "entryEdge": 1.42,
       "entryBreakevenPct": 5.27,
-      "lastValue": 24.049999999999997,
-      "lastSpot": 522.4,
-      "lastChecked": "2026-12-08"
+      "lastValue": 22.55,
+      "lastSpot": 518.8,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -108,9 +108,9 @@
       "entrySpot": 1130,
       "entryEdge": 1.3,
       "entryBreakevenPct": 7.69,
-      "lastValue": 109.25,
-      "lastSpot": 1221.9,
-      "lastChecked": "2026-12-08"
+      "lastValue": 116.85,
+      "lastSpot": 1228.9,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -122,9 +122,9 @@
       "entrySpot": 862,
       "entryEdge": 1.38,
       "entryBreakevenPct": 6.07,
-      "lastValue": 39.55,
-      "lastSpot": 869,
-      "lastChecked": "2026-12-08"
+      "lastValue": 37.05,
+      "lastSpot": 870.9,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -136,9 +136,9 @@
       "entrySpot": 271.65,
       "entryEdge": 4.86,
       "entryBreakevenPct": 7.4,
-      "lastValue": 18.1,
-      "lastSpot": 260.65,
-      "lastChecked": "2026-12-08"
+      "lastValue": 17.1,
+      "lastSpot": 262.15,
+      "lastChecked": "2026-12-09"
     },
     {
       "status": "open",
@@ -150,9 +150,23 @@
       "entrySpot": 1084.8,
       "entryEdge": 1.65,
       "entryBreakevenPct": 6.22,
-      "lastValue": 60.55,
-      "lastSpot": 1087.9,
-      "lastChecked": "2026-12-08"
+      "lastValue": 58.150000000000006,
+      "lastSpot": 1080.5,
+      "lastChecked": "2026-12-09"
+    },
+    {
+      "status": "open",
+      "underlying": "NIFTY",
+      "strike": 25950,
+      "expiry": "2026-12-15",
+      "entryDate": "2026-12-09",
+      "entryCost": 395.3,
+      "entrySpot": 25935.35,
+      "entryEdge": 1.46,
+      "entryBreakevenPct": 1.52,
+      "lastValue": 395.3,
+      "lastSpot": 25935.35,
+      "lastChecked": "2026-12-09"
     }
   ],
   "closed": [
@@ -1184,8 +1198,8 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-08",
-    "openCount": 11,
+    "updated": "2026-12-09",
+    "openCount": 12,
     "closedCount": 57,
     "winRate": 47.37,
     "avgPnlPct": 10.17,
