@@ -42,10 +42,15 @@ export default function Recommendations({ apiBase, onAnalyze, className = '' }) 
   }, [apiBase]);
 
   useEffect(() => {
-    setLoading(true);
-    loadPicks(universe).finally(() => setLoading(false));
+    let active = true;
+    const run = async () => {
+      if (active) setLoading(true);
+      await loadPicks(universe);
+      if (active) setLoading(false);
+    };
+    run();
     const t = setInterval(() => loadPicks(universe), 60000); // pick up fresh runs
-    return () => clearInterval(t);
+    return () => { active = false; clearInterval(t); };
   }, [universe, loadPicks]);
 
   const triggerRefresh = async () => {
@@ -178,6 +183,8 @@ function Scorecard({ scorecard, onAnalyze }) {
   if (!scorecard) return null;
   const cal = scorecard.calibration || {};
   const results = Object.values(cal.results || {});
+  const aiSummary = cal.ai_summary || null;
+  const aiGraded = cal.ai_results || [];
   const decisions = scorecard.aiDecisions || [];
 
   const avg = (f) => results.length
@@ -214,15 +221,41 @@ function Scorecard({ scorecard, onAnalyze }) {
         </div>
       )}
 
-      {decisions.length > 0 && (
+      {aiSummary && aiSummary.evaluated > 0 && (
+        <div className="paper-stats" style={{ marginTop: '12px' }}>
+          <div className="paper-stat">
+            <div className="meta-label">AI Picks Graded</div>
+            <div className="mono">{aiSummary.evaluated}</div>
+          </div>
+          <div className="paper-stat">
+            <div className="meta-label">Target Hit Rate</div>
+            <div className="mono positive">{aiSummary.win_rate_pct}%</div>
+          </div>
+          <div className="paper-stat">
+            <div className="meta-label">Avg 20D Return</div>
+            <div className={`mono ${aiSummary.avg_return_pct >= 0 ? 'positive' : 'negative'}`}>
+              {aiSummary.avg_return_pct >= 0 ? '+' : ''}{aiSummary.avg_return_pct}%
+            </div>
+          </div>
+          <div className="paper-stat">
+            <div className="meta-label">Targets / Stops</div>
+            <div className="mono">{aiSummary.target_hits} / {aiSummary.stop_hits}</div>
+          </div>
+        </div>
+      )}
+
+      {(aiGraded.length > 0 || decisions.length > 0) && (
         <>
           <div className="meta-label" style={{ margin: '12px 0 6px' }}>Recent AI picks (logged for grading)</div>
           <div className="picks-list">
-            {decisions.slice(-5).reverse().map((d, i) => (
+            {(aiGraded.length > 0 ? aiGraded : decisions).slice(-5).reverse().map((d, i) => (
               <div key={i} className="pick-row" onClick={() => d.ticker && onAnalyze(d.ticker)}>
                 <div className="pick-info">
                   <div className="pick-symbol">{d.ticker}</div>
-                  <div className="pick-name-sm">{d.date} · conf {d.confidence}% · entry ₹{d.entry}</div>
+                  <div className="pick-name-sm">
+                    {d.date} · conf {d.confidence}% · entry ₹{d.entry}
+                    {d.outcome ? ` · ${d.outcome} (${d.return_pct >= 0 ? '+' : ''}${d.return_pct}%)` : ''}
+                  </div>
                 </div>
                 <div className="pick-cta">→</div>
               </div>

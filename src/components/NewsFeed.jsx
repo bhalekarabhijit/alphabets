@@ -8,7 +8,7 @@ export default function NewsFeed({ news, className = '' }) {
         <div className="empty-state">
           <div className="empty-icon">📰</div>
           <div className="empty-text">
-            No news available. Configure your Finnhub API key to enable news feed.
+            No recent news headlines found for this ticker.
           </div>
         </div>
       </div>

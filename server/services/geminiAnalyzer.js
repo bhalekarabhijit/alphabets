@@ -138,8 +138,8 @@ async function callModel(prompt, maxTokens = 4096) {
 }
 
 export async function analyzeStock(ticker, data) {
-  const { quote, fundamentals, dailyTechnicals, news, timesfm, quantView } = data;
-  const prompt = buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, news, timesfm, quantView);
+  const { quote, fundamentals, dailyTechnicals, news, timesfm, quantView, marketRegime } = data;
+  const prompt = buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, news, timesfm, quantView, marketRegime);
 
   try {
     return await callModel(prompt);
@@ -156,7 +156,7 @@ function formatTimesfmSection(timesfm, currentPrice) {
   const gen = timesfm.generated_at
     ? new Date(timesfm.generated_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
     : 'recently';
-  return `Google TimesFM 2.5 time-series model, 20-trading-day horizon (generated ${gen}):
+  return `Google TimesFM 3.0 time-series model, 20-trading-day horizon (generated ${gen}):
 - Expected move: ${timesfm.expected_return_pct >= 0 ? '+' : ''}${timesfm.expected_return_pct?.toFixed(1)}%
 - Implied target: ₹${timesfm.target_20d?.toFixed(2)} (vs current ₹${currentPrice?.toFixed(2)})
 - Uncertainty band (p10–p90): ₹${timesfm.p10?.[timesfm.p10.length - 1]?.toFixed(2)} to ₹${timesfm.p90?.[timesfm.p90.length - 1]?.toFixed(2)}
@@ -172,7 +172,19 @@ function formatQuantView(qv) {
   return lines.join('\n');
 }
 
-function buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, news, timesfm, quantView) {
+function formatRegimeSection(r) {
+  if (!r) return 'Nifty 50 regime data unavailable.';
+  const parts = [
+    `Nifty 50: ${r.niftyPrice ?? 'N/A'} (${r.niftyChangePct != null ? (r.niftyChangePct >= 0 ? '+' : '') + r.niftyChangePct + '%' : 'N/A'} today, 20d ${r.niftyReturn20d != null ? (r.niftyReturn20d >= 0 ? '+' : '') + r.niftyReturn20d + '%' : 'N/A'}, Trend: ${r.niftyTrend}, RSI: ${r.niftyRsi ?? 'N/A'})`,
+  ];
+  if (r.indiaVix != null) parts.push(`India VIX: ${r.indiaVix} (${r.vixRegime} volatility)`);
+  if (r.relativeStrength20d != null) {
+    parts.push(`20D Relative Strength vs Nifty: ${r.relativeStrength20d >= 0 ? '+' : ''}${r.relativeStrength20d}% (${r.relativeStrength20d >= 0 ? 'Outperforming' : 'Underperforming'})`);
+  }
+  return parts.map(p => `- ${p}`).join('\n');
+}
+
+function buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, news, timesfm, quantView, marketRegime) {
   const newsContext = news && news.length > 0
     ? news.map(n => `- ${n.headline}`).join('\n')
     : 'No recent news available.';
@@ -214,7 +226,14 @@ function buildInvestmentPrompt(ticker, quote, fundamentals, dailyTechnicals, new
     : 'N/A';
   const priceVsSma50 = dailyTechnicals?.current?.sma50 ? (currentPrice > dailyTechnicals.current.sma50 ? 'Above (Bullish)' : 'Below (Bearish)') : 'N/A';
   const priceVsSma200 = dailyTechnicals?.current?.sma200 ? (currentPrice > dailyTechnicals.current.sma200 ? 'Above (Bullish)' : 'Below (Bearish)') : 'N/A';
-  const volumeRatio = quote?.volume && quote?.avgVolume ? ((quote.volume / quote.avgVolume) * 100).toFixed(0) : 'N/A';
+  const volumeRatio = dailyTechnicals?.current?.volumeRatio != null
+    ? (dailyTechnicals.current.volumeRatio * 100).toFixed(0)
+    : (quote?.volume && quote?.avgVolume ? ((quote.volume / quote.avgVolume) * 100).toFixed(0) : 'N/A');
+  const obvTrend = dailyTechnicals?.current?.obvTrend || 'N/A';
+  const lv = dailyTechnicals?.current?.levels;
+  const levelsLine = lv
+    ? `Support 20D: ₹${lv.support20?.toFixed(2)} | Resistance 20D: ₹${lv.resistance20?.toFixed(2)} | Pivot: ₹${lv.pivot?.toFixed(2)} (S1: ₹${lv.s1?.toFixed(2)}, R1: ₹${lv.r1?.toFixed(2)})`
+    : 'N/A';
 
   return `You are a veteran Indian stock market analyst and quantitative researcher with 20+ years of experience. You analyze stocks the way top institutional investors do - combining fundamental analysis, technical analysis, news sentiment, and quantitative metrics.
 
@@ -246,7 +265,11 @@ Current Price: ₹${currentPrice?.toFixed(2) || 'N/A'} (Indian Rupees - INR)
 - SMA 200: ₹${sma200} (Price: ${priceVsSma200})
 - ATR (14): ₹${atr}
 - Overall Trend Signal: ${trendSignal} (Buy: ${buySignals}, Sell: ${sellSignals})
-- Volume vs Avg: ${volumeRatio}%
+- Volume vs 20d Avg: ${volumeRatio}% | OBV Trend: ${obvTrend}
+- Key Chart Levels: ${levelsLine}
+
+=== BROADER MARKET REGIME ===
+${formatRegimeSection(marketRegime)}
 
 === 52-WEEK RANGE ===
 - Low: ₹${fiftyTwoWeekLow?.toFixed(2)} | High: ₹${fiftyTwoWeekHigh?.toFixed(2)}
@@ -287,8 +310,8 @@ ${formatQuantView(quantView)}
    - Is ATR reasonable for the risk?
 
 5. MARKET CONTEXT (15% weight)
-   - Is the stock in a sector that's currently favored?
-   - Is the broader market trend supportive?
+   - Is the stock outperforming or underperforming Nifty 50 (20D Relative Strength)?
+   - Is the broader Nifty 50 trend and India VIX regime supportive of new long positions?
 
 6. QUANT CROSS-CHECK (gating evidence, not a vote)
    - If fundamentals + technicals + news AGREE with the quant direction, raise confidence by ~10 points.
@@ -500,8 +523,8 @@ ANALYSIS FRAMEWORK (apply to each candidate):
    - Is ATR reasonable for the risk?
 
 5. MARKET CONTEXT (15% weight)
-   - Is the stock in a sector that's currently favored?
-   - Is the broader market trend supportive?
+   - Is the stock outperforming or underperforming Nifty 50 (20D Relative Strength)?
+   - Is the broader Nifty 50 trend and India VIX regime supportive of new long positions?
 
 6. QUANT PRIOR (tie-breaker, not a verdict)
    - The TIMESFM 20D line is a price-history-only statistical drift estimate.

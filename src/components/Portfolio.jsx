@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const LS_KEY = 'alphabets_watchlist';
 
@@ -13,18 +13,46 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
     }
   });
   const [input, setInput] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [brief, setBrief] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const debounceRef = useRef(null);
 
   useEffect(() => {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(holdings)); } catch {}
+    try { localStorage.setItem(LS_KEY, JSON.stringify(holdings)); } catch { /* ignore */ }
   }, [holdings]);
 
-  const add = () => {
-    const t = input.trim().toUpperCase();
-    if (t && !holdings.includes(t)) setHoldings([...holdings, t]);
+  const handleInputChange = (val) => {
+    setInput(val);
+    clearTimeout(debounceRef.current);
+    const q = val.trim();
+    if (!q) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
+    }
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`${apiBase}/search?q=${encodeURIComponent(q)}&fast=1`);
+        const j = await res.json();
+        if (j.success) {
+          setSuggestions(j.data.slice(0, 6));
+          setShowSuggestions(true);
+        }
+      } catch { /* ignore */ }
+    }, 30);
+  };
+
+  const add = (sym) => {
+    const raw = (sym ?? input).trim().toUpperCase();
+    if (!raw) return;
+    const t = raw.includes('.') || raw.startsWith('^') ? raw : `${raw}.NS`;
+    if (!holdings.includes(t)) setHoldings([...holdings, t]);
     setInput('');
+    setSuggestions([]);
+    setShowSuggestions(false);
   };
 
   const getBrief = async () => {
@@ -53,17 +81,36 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
         <span className="card-meta">{holdings.length} holding{holdings.length === 1 ? '' : 's'}</span>
       </div>
 
-      <div className="watchlist-input-row">
+      <div className="watchlist-input-row autocomplete-wrap">
         <input
           className="input-pill"
           type="text"
-          placeholder="Add holding (e.g. RELIANCE.NS)"
+          placeholder="Add holding (e.g. RELIANCE or ETERNAL)"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
-          maxLength={12}
+          onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+          maxLength={24}
+          autoComplete="off"
         />
-        <button className="btn-secondary btn-sm" onClick={add}>+ Add</button>
+        <button className="btn-secondary btn-sm" onClick={() => add()}>+ Add</button>
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="search-suggestions">
+            {suggestions.map((s) => (
+              <div
+                key={s.symbol}
+                className="search-suggestion-item"
+                onClick={() => add(s.symbol)}
+              >
+                <div>
+                  <span className="suggestion-symbol">{s.symbol}</span>
+                  <span className="suggestion-name">{s.name}</span>
+                </div>
+                <span className="suggestion-exchange">{s.exchange}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {holdings.length > 0 && (

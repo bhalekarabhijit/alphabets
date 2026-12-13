@@ -123,18 +123,105 @@ def main() -> int:
         print(f"  {key}: n={n} coverage={results[key]['coverage_pct']}% "
               f"sign={results[key]['sign_accuracy_pct']}% mae={results[key]['mae_pct']}%")
 
-    write_out(results, evaluated, pending)
+    ai_summary, ai_results = evaluate_ai_decisions(today)
+    write_out(results, evaluated, pending, ai_summary, ai_results)
     print(f"✅ {evaluated} snapshots evaluated, {pending} pending (horizon not elapsed).")
+    if ai_summary["evaluated"]:
+        print(f"🤖 AI picks: {ai_summary['evaluated']} graded, win rate={ai_summary['win_rate_pct']}%, avg={ai_summary['avg_return_pct']}%")
     return 0
 
 
-def write_out(results, evaluated, pending):
+def evaluate_ai_decisions(today: pd.Timestamp):
+    """Grade logged AI daily picks from forecast/ai-decisions.json over 20 trading days."""
+    path = os.path.join(OUT_DIR, "ai-decisions.json")
+    summary = {"evaluated": 0, "target_hits": 0, "stop_hits": 0, "win_rate_pct": 0.0, "avg_return_pct": 0.0}
+    if not os.path.exists(path):
+        return summary, []
+
+    try:
+        decisions = json.load(open(path))
+    except Exception:
+        return summary, []
+    if not isinstance(decisions, list) or not decisions:
+        return summary, []
+
+    graded = []
+    returns = []
+    for item in decisions:
+        ticker = item.get("ticker")
+        date_s = item.get("date")
+        entry = item.get("entry")
+        target = item.get("target")
+        stop = item.get("stop")
+        if not (ticker and date_s and entry and target and stop):
+            continue
+        start_dt = pd.Timestamp(date_s)
+        if start_dt.tzinfo is None:
+            start_dt = start_dt.tz_localize("UTC")
+        if (today - start_dt).days < 28:
+            graded.append({**item, "outcome": "PENDING", "return_pct": None})
+            continue
+
+        try:
+            end_dt = start_dt + pd.Timedelta(days=32)
+            df = yf.download(ticker, start=start_dt.strftime("%Y-%m-%d"), end=end_dt.strftime("%Y-%m-%d"),
+                             progress=False, auto_adjust=True)
+            if df is None or df.empty:
+                graded.append({**item, "outcome": "NO_DATA", "return_pct": None})
+                continue
+            highs = df["High"].squeeze().dropna()
+            lows = df["Low"].squeeze().dropna()
+            closes = df["Close"].squeeze().dropna()
+            if len(closes) < 2:
+                graded.append({**item, "outcome": "NO_DATA", "return_pct": None})
+                continue
+
+            outcome = "EXPIRED"
+            ret_pct = (float(closes.iloc[-1]) - float(entry)) / float(entry) * 100
+            for idx in range(len(closes)):
+                hi = float(highs.iloc[idx]) if idx < len(highs) else float(closes.iloc[idx])
+                lo = float(lows.iloc[idx]) if idx < len(lows) else float(closes.iloc[idx])
+                if lo <= float(stop):
+                    outcome = "STOP_HIT"
+                    ret_pct = (float(stop) - float(entry)) / float(entry) * 100
+                    break
+                if hi >= float(target):
+                    outcome = "TARGET_HIT"
+                    ret_pct = (float(target) - float(entry)) / float(entry) * 100
+                    break
+
+            summary["evaluated"] += 1
+            if outcome == "TARGET_HIT":
+                summary["target_hits"] += 1
+            elif outcome == "STOP_HIT":
+                summary["stop_hits"] += 1
+            returns.append(ret_pct)
+            graded.append({**item, "outcome": outcome, "return_pct": round(ret_pct, 2)})
+        except Exception:
+            graded.append({**item, "outcome": "ERROR", "return_pct": None})
+
+    if summary["evaluated"] > 0:
+        wins = sum(1 for r in returns if r > 0)
+        summary["win_rate_pct"] = round(wins / summary["evaluated"] * 100, 1)
+        summary["avg_return_pct"] = round(sum(returns) / len(returns), 2)
+
+    return summary, graded
+
+
+def write_out(results, evaluated, pending, ai_summary=None, ai_results=None):
+    payload = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "horizon_days": HORIZON,
+        "snapshots_evaluated": evaluated,
+        "snapshots_pending": pending,
+        "results": results,
+    }
+    if ai_summary is not None:
+        payload["ai_summary"] = ai_summary
+    if ai_results is not None:
+        payload["ai_results"] = ai_results
     with open(os.path.join(OUT_DIR, "calibration.json"), "w") as f:
-        json.dump({"generated_at": datetime.now(timezone.utc).isoformat(),
-                   "horizon_days": HORIZON,
-                   "snapshots_evaluated": evaluated,
-                   "snapshots_pending": pending,
-                   "results": results}, f, indent=2)
+        json.dump(payload, f, indent=2)
 
 
 if __name__ == "__main__":

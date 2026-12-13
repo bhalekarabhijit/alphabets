@@ -3,19 +3,23 @@ import { useState, useEffect } from 'react';
 // TimesFM 20-day forecast card. Fetches its own data; renders nothing
 // when no nightly forecast exists for the ticker (graceful degradation).
 export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
-  const [fc, setFc] = useState(null);
+  const [fcByTicker, setFcByTicker] = useState({});
 
   useEffect(() => {
     let cancelled = false;
-    setFc(null);
-    if (!ticker) return;
+    if (!ticker) return undefined;
     fetch(`${apiBase}/forecast/${encodeURIComponent(ticker)}`)
       .then(r => r.json())
-      .then(j => { if (!cancelled && j.success) setFc(j.data); })
+      .then(j => {
+        if (!cancelled) {
+          setFcByTicker(prev => ({ ...prev, [ticker]: j.success ? j.data : null }));
+        }
+      })
       .catch(() => {});
     return () => { cancelled = true; };
   }, [ticker, apiBase]);
 
+  const fc = ticker ? fcByTicker[ticker] : null;
   if (!fc) return null;
 
   const expRet = fc.expected_return_pct ?? 0;
@@ -28,7 +32,9 @@ export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
     <div className={`card fade-in ${className}`}>
       <div className="card-header">
         <div className="card-title">TimesFM Forecast</div>
-        <span className="card-meta">Google AI · 20 trading days · {genDate}</span>
+        <span className="card-meta">
+          Google AI · 20 trading days{fc.universe ? ` · ${fc.universe}` : ''} · {genDate}
+        </span>
       </div>
 
       <div className="forecast-hero">
@@ -53,7 +59,7 @@ export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
       <ForecastBand p10={fc.p10} p50={fc.p50} p90={fc.p90} lastClose={fc.last_close} />
 
       <div className="forecast-note">
-        Zero-shot forecast by Google TimesFM 2.5 from the last close of ₹{fc.last_close?.toFixed(2)}.
+        Zero-shot forecast by Google TimesFM 3.0 from the last close of ₹{fc.last_close?.toFixed(2)}.
         Bands show the 10th–90th percentile range — not financial advice.
       </div>
     </div>

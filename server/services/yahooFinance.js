@@ -204,7 +204,7 @@ const TICKER_ALIASES = {
   'MOTHERSUMI.BO': 'MOTHERSON.BO',
 };
 
-function formatTicker(ticker) {
+export function formatTicker(ticker) {
   let t = ticker.toUpperCase().trim();
   if (t.startsWith('^')) return t; // index symbols like ^NSEI pass through
   if (!t.includes('.') && !t.includes('-')) {
@@ -962,4 +962,16 @@ async function fetchNewsWithFallback(ticker) {
 export function resetYahooStatus() {
   crumbCooldownUntil = 0;
   chartCooldownUntil = 0;
+}
+
+export function getYahooStatus() {
+  const now = Date.now();
+  return {
+    crumbAvailable: now > crumbCooldownUntil,
+    chartAvailable: now > chartCooldownUntil,
+    crumbCooldownRemainingSec: Math.max(0, Math.ceil((crumbCooldownUntil - now) / 1000)),
+    chartCooldownRemainingSec: Math.max(0, Math.ceil((chartCooldownUntil - now) / 1000)),
+    queuePending: yahooQueue.length,
+    queueActive: yahooActive,
+  };
 }

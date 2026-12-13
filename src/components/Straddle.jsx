@@ -17,9 +17,14 @@ export default function Straddle({ apiBase, className = '' }) {
   }, [apiBase]);
 
   useEffect(() => {
-    load().finally(() => setLoading(false));
+    let active = true;
+    const run = async () => {
+      await load();
+      if (active) setLoading(false);
+    };
+    run();
     const t = setInterval(load, 5 * 60 * 1000); // chains cached 10 min server-side
-    return () => clearInterval(t);
+    return () => { active = false; clearInterval(t); };
   }, [load]);
 
   useEffect(() => {
@@ -38,7 +43,9 @@ export default function Straddle({ apiBase, className = '' }) {
     <div className={`card fade-in ${className}`}>
       <div className="card-header">
         <div className="card-title">Straddle Screener</div>
-        <span className="card-meta">{genLabel ? `Live · ${genLabel}` : 'ATM · nearest expiry'}</span>
+        <span className="card-meta">
+          {genLabel ? `${data?.fromSnapshot ? 'Snapshot' : 'Live'} · ${genLabel}` : 'ATM · nearest expiry'}
+        </span>
       </div>
 
       <div className="straddle-explainer">

@@ -8,6 +8,7 @@
     "start": "concurrently \"npm run dev\" \"cd server && /opt/homebrew/bin/node index.js\"",
     "build": "vite build",
     "lint": "eslint .",
+    "test": "node --test server/tests/*.test.js",
     "preview": "vite preview"
   },
   "dependencies": {

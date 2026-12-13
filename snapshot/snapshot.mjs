@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { getQuotesBatch, getHistoricalData } from '../server/services/yahooFinance.js';
 import { computeIndicators } from '../server/services/technicalAnalysis.js';
+import { screenStraddles } from '../server/services/straddle.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -81,10 +82,21 @@ async function jobTechnicals() {
   if (ok < 25) throw new Error('Too few technicals snapshotted');
 }
 
+async function jobStraddle() {
+  const screen = await screenStraddles();
+  if (!screen?.rows?.length) {
+    console.warn('No straddle chains fetched (NSE may be closed/blocked); skipping write.');
+    return;
+  }
+  save('straddle.json', screen);
+  console.log(`snapshotted ${screen.rows.length} straddle chains`);
+}
+
 const job = (process.argv.find(a => a.startsWith('--job=')) || '').split('=')[1];
 if (job === 'quotes') await jobQuotes();
 else if (job === 'technicals') await jobTechnicals();
+else if (job === 'straddle') await jobStraddle();
 else {
-  console.error('Usage: node snapshot/snapshot.mjs --job=quotes|technicals');
+  console.error('Usage: node snapshot/snapshot.mjs --job=quotes|technicals|straddle');
   process.exit(1);
 }

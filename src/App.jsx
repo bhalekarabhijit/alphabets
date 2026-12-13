@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import SearchBar from './components/SearchBar';
 import StockOverview from './components/StockOverview';
 import AIRecommendation from './components/AIRecommendation';
@@ -37,9 +37,12 @@ function App() {
   const [analysisData, setAnalysisData] = useState(null);
   const [dailyPickData, setDailyPickData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState(null);
   const [error, setError] = useState(null);
   const [currentTicker, setCurrentTicker] = useState('');
   const [view, setView] = useState('analyze');
+  const analysisReqRef = useRef(0);
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return localStorage.getItem('alphabets_dark') === 'true';
@@ -50,13 +53,13 @@ function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    try { localStorage.setItem('alphabets_dark', darkMode); } catch {}
+    try { localStorage.setItem('alphabets_dark', darkMode); } catch { /* storage unavailable */ }
   }, [darkMode]);
 
   // Always land on the very top: no restored/hydrated scroll offset hiding
   // the sticky header on load.
   useEffect(() => {
-    try { window.history.scrollRestoration = 'manual'; } catch {}
+    try { window.history.scrollRestoration = 'manual'; } catch { /* ignore */ }
     window.scrollTo(0, 0);
   }, []);
 
@@ -68,25 +71,54 @@ function App() {
   }, []);
 
   const analyzeStock = useCallback(async (ticker) => {
+    const reqId = ++analysisReqRef.current;
     setLoading(true);
+    setAiLoading(false);
+    setAiError(null);
     setError(null);
     setCurrentTicker(ticker);
     setDailyPickData(null);
 
     try {
-      const response = await fetch(`${API_BASE}/analyze/${ticker}`);
+      // Stage 1: Fetch market data + technicals + TimesFM + news immediately
+      const response = await fetch(`${API_BASE}/market/${encodeURIComponent(ticker)}`);
       const result = await response.json();
+      if (reqId !== analysisReqRef.current) return;
 
       if (!result.success) {
         throw new Error(result.error || 'Analysis failed');
       }
 
-      setAnalysisData({ ...result.data, synthetic: result.synthetic });
-    } catch (err) {
-      setError(err.message);
-      setAnalysisData(null);
-    } finally {
+      setAnalysisData({ ...result.data, aiAnalysis: null, synthetic: result.synthetic });
       setLoading(false);
+      setAiLoading(true);
+
+      // Stage 2: Fetch AI investment thesis asynchronously without blocking the dashboard
+      try {
+        const aiRes = await fetch(`${API_BASE}/analyze/${encodeURIComponent(ticker)}/ai`);
+        const aiResult = await aiRes.json();
+        if (reqId !== analysisReqRef.current) return;
+        if (!aiResult.success) {
+          setAiError(aiResult.error || 'AI analysis failed');
+        } else {
+          setAnalysisData(prev => prev ? { ...prev, aiAnalysis: aiResult.data.aiAnalysis } : prev);
+        }
+      } catch (aiErr) {
+        if (reqId === analysisReqRef.current) {
+          setAiError(aiErr.message);
+        }
+      } finally {
+        if (reqId === analysisReqRef.current) {
+          setAiLoading(false);
+        }
+      }
+    } catch (err) {
+      if (reqId === analysisReqRef.current) {
+        setError(err.message);
+        setAnalysisData(null);
+        setLoading(false);
+        setAiLoading(false);
+      }
     }
   }, []);
 
@@ -294,12 +326,15 @@ function App() {
             <div className="dashboard-top">
               <StockOverview
                 quote={analysisData.quote}
+                marketRegime={analysisData.marketRegime}
                 synthetic={analysisData.synthetic}
                 className="stagger-1"
               />
               <AIRecommendation
                 analysis={analysisData.aiAnalysis}
                 quote={analysisData.quote}
+                loading={aiLoading}
+                error={aiError}
                 className="stagger-2"
               />
             </div>
@@ -310,6 +345,8 @@ function App() {
                 chartData={analysisData.chartData}
                 chartIndicators={analysisData.chartIndicators}
                 ticker={currentTicker}
+                apiBase={API_BASE}
+                darkMode={darkMode}
                 className="stagger-3"
               />
               <FundamentalAnalysis

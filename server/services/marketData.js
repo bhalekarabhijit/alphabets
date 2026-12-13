@@ -18,6 +18,7 @@ import { computeIndicators } from './technicalAnalysis.js';
 import { getForecast } from './timesfmForecast.js';
 import { loadRepoJson } from './repoJson.js';
 import { buildQuantView } from './quantView.js';
+import { cached } from './cache.js';
 
 export { getQuotesBatch };
 
@@ -45,17 +46,69 @@ function isSyntheticSource(s) {
   return s === 'synthetic';
 }
 
+function return20d(history) {
+  const closes = (history || []).map(b => b.close).filter(Number.isFinite);
+  if (closes.length < 21) return null;
+  const prev = closes[closes.length - 21];
+  return prev > 0 ? ((closes[closes.length - 1] / prev) - 1) * 100 : null;
+}
+
+/**
+ * Cached market regime: Nifty 50 (^NSEI) trend + India VIX (^INDIAVIX).
+ * Never throws; returns null on failure so single-stock analysis stays resilient.
+ */
+export async function getMarketRegime() {
+  return cached('market-regime', 15 * 60 * 1000, async () => {
+    try {
+      const [niftyHist, vixQuote] = await Promise.all([
+        getHistoricalData('^NSEI', '1d').catch(() => null),
+        getQuote('^INDIAVIX').catch(() => null),
+      ]);
+      if (!niftyHist || niftyHist.length < 20 || niftyHist._synthetic) return null;
+
+      const tech = computeIndicators(niftyHist);
+      const c = tech.current;
+      const ret20 = return20d(niftyHist);
+      const last = niftyHist[niftyHist.length - 1];
+      const prev = niftyHist[niftyHist.length - 2];
+      const changePct = prev?.close ? ((last.close - prev.close) / prev.close) * 100 : null;
+
+      let trend = 'MIXED';
+      if (c.ema5 && c.ema13 && c.ema26) {
+        if (c.price > c.ema5 && c.ema5 > c.ema13 && c.ema13 > c.ema26) trend = 'BULLISH';
+        else if (c.price < c.ema5 && c.ema5 < c.ema13 && c.ema13 < c.ema26) trend = 'BEARISH';
+      }
+
+      const vix = vixQuote && !vixQuote._synthetic && vixQuote.price > 0 ? vixQuote.price : null;
+      const vixRegime = vix == null ? null : vix < 13 ? 'LOW' : vix <= 18 ? 'NORMAL' : 'ELEVATED';
+
+      return {
+        niftyPrice: c.price ? Math.round(c.price * 100) / 100 : null,
+        niftyChangePct: changePct != null ? Math.round(changePct * 100) / 100 : null,
+        niftyReturn20d: ret20 != null ? Math.round(ret20 * 100) / 100 : null,
+        niftyTrend: trend,
+        niftyRsi: c.rsi != null ? Math.round(c.rsi * 10) / 10 : null,
+        indiaVix: vix != null ? Math.round(vix * 100) / 100 : null,
+        vixRegime,
+      };
+    } catch {
+      return null;
+    }
+  });
+}
+
 /**
  * Full bundle for one ticker: everything /api/analyze needs.
  * Response-shaping stays in index.js; this returns raw material + stamps.
  */
 export async function getMarketSnapshot(ticker, period = '1d') {
-  const [quoteRaw, fundamentals, history, news, timesfm] = await Promise.all([
+  const [quoteRaw, fundamentals, history, news, timesfm, baseRegime] = await Promise.all([
     getQuote(ticker),
     getFundamentals(ticker),
     getHistoricalData(ticker, period),
     getYahooNews(ticker),
     getForecast(ticker).catch(() => null),
+    ticker.toUpperCase().startsWith('^') ? Promise.resolve(null) : getMarketRegime().catch(() => null),
   ]);
 
   const quote = (!quoteRaw.marketCap && fundamentals?.marketCap)
@@ -74,6 +127,17 @@ export async function getMarketSnapshot(ticker, period = '1d') {
   const technicals = computeIndicators(history);
   const quantView = buildQuantView({ quote, history, timesfm, technicals });
 
+  const stockRet20 = return20d(history);
+  const marketRegime = baseRegime
+    ? {
+        ...baseRegime,
+        stockReturn20d: stockRet20 != null ? Math.round(stockRet20 * 100) / 100 : null,
+        relativeStrength20d: (stockRet20 != null && baseRegime.niftyReturn20d != null)
+          ? Math.round((stockRet20 - baseRegime.niftyReturn20d) * 100) / 100
+          : null,
+      }
+    : null;
+
   return {
     ticker: canon,
     asOf: new Date().toISOString(),
@@ -82,6 +146,7 @@ export async function getMarketSnapshot(ticker, period = '1d') {
     history,
     technicals,
     quantView,
+    marketRegime,
     news,
     timesfm,
     sources,

@@ -136,16 +136,27 @@ function normalizeTicker(t) {
   return t.toUpperCase().trim().replace(/\.NS$/, '').replace(/\.BO$/, '');
 }
 
-export async function getForecast(roughTicker, universe = 'nifty50') {
-  const data = await getDoc('forecasts', universe);
-  if (!data || !data.forecasts) return null;
+export async function getForecast(roughTicker, universe = null) {
   const key = normalizeTicker(roughTicker);
-  // forecasts.json is keyed by bare symbol (RELIANCE) for readability.
-  const fc = data.forecasts[key]
-    || data.forecasts[`${key}.NS`]
-    || data.forecasts[`${key}.BO`];
-  if (!fc) return null;
-  return { ...fc, generated_at: data.generated_at, model: data.model || 'timesfm' };
+  const candidates = universe ? [universe] : UNIVERSES.map(u => u.id);
+
+  for (const u of candidates) {
+    const data = await getDoc('forecasts', u);
+    if (!data || !data.forecasts) continue;
+    // forecasts.json is keyed by bare symbol (RELIANCE) for readability.
+    const fc = data.forecasts[key]
+      || data.forecasts[`${key}.NS`]
+      || data.forecasts[`${key}.BO`];
+    if (fc) {
+      return {
+        ...fc,
+        universe: u,
+        generated_at: data.generated_at,
+        model: data.model || 'timesfm',
+      };
+    }
+  }
+  return null;
 }
 
 export async function getTimesfmPicks(universe = 'nifty50') {

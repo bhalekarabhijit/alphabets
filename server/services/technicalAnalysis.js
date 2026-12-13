@@ -61,6 +61,27 @@ export function computeIndicators(historicalData) {
 
   // === VOLUME INDICATORS ===
   const obv = OBV.calculate({ close: closes, volume: volumes });
+  let vwapValues = [];
+  try {
+    const hasVol = volumes.some(v => v > 0);
+    if (hasVol && closes.length >= 2) {
+      vwapValues = VWAP.calculate({ high: highs, low: lows, close: closes, volume: volumes });
+    }
+  } catch { /* ignore */ }
+
+  // Volume spike vs 20-day average & 20-day OBV slope
+  const recentVols = volumes.slice(-21, -1).filter(v => v > 0);
+  const avgVol20 = recentVols.length >= 5
+    ? recentVols.reduce((a, b) => a + b, 0) / recentVols.length
+    : null;
+  const latestVolume = volumes[volumes.length - 1] ?? 0;
+  const volumeRatio = avgVol20 ? latestVolume / avgVol20 : null;
+  const obvTrend = obv.length >= 15
+    ? (obv[obv.length - 1] > obv[obv.length - 11] ? 'RISING' : obv[obv.length - 1] < obv[obv.length - 11] ? 'FALLING' : 'FLAT')
+    : null;
+
+  // === DETERMINISTIC SUPPORT & RESISTANCE LEVELS ===
+  const levels = computeLevels({ closes, highs, lows });
 
   // === ADDITIONAL ===
   let adxValues = [];
@@ -99,6 +120,7 @@ export function computeIndicators(historicalData) {
   const latestEMA13 = ema13[ema13.length - 1] ?? null;
   const prevEMA13 = ema13.length >= 2 ? ema13[ema13.length - 2] : null;
   const latestEMA26 = ema26[ema26.length - 1] ?? null;
+  const latestVWAP = vwapValues.length > 0 ? vwapValues[vwapValues.length - 1] : null;
 
   // === GENERATE SIGNALS ===
   const signals = generateSignals({
@@ -121,6 +143,8 @@ export function computeIndicators(historicalData) {
     latestADX,
     latestWilliamsR,
     latestCCI,
+    volumeRatio,
+    obvTrend,
   });
 
   return {
@@ -133,6 +157,10 @@ export function computeIndicators(historicalData) {
       ema12: latestEMA12,
       ema13: latestEMA13,
       ema26: latestEMA26,
+      vwap: latestVWAP,
+      volumeRatio: volumeRatio != null ? Math.round(volumeRatio * 100) / 100 : null,
+      obvTrend,
+      levels,
       rsi: latestRSI,
       macd: latestMACD,
       bollinger: latestBollinger,
@@ -150,12 +178,36 @@ export function computeIndicators(historicalData) {
       ema12: padArray(ema12, closes.length),
       ema13: padArray(ema13, closes.length),
       ema26: padArray(ema26, closes.length),
+      vwap: padArray(vwapValues, closes.length),
       rsi: padArray(rsiValues, closes.length),
       macd: padMACDArray(macdValues, closes.length),
       bollinger: padBollingerArray(bollinger, closes.length),
       obv: padArray(obv, closes.length),
     },
     signals,
+  };
+}
+
+function computeLevels({ closes, highs, lows }) {
+  const n = closes.length;
+  if (n < 5) return null;
+  const slice20L = lows.slice(-Math.min(20, n));
+  const slice20H = highs.slice(-Math.min(20, n));
+  const slice60L = lows.slice(-Math.min(60, n));
+  const slice60H = highs.slice(-Math.min(60, n));
+  // Classical pivot from last completed bar
+  const idx = n >= 2 ? n - 2 : n - 1;
+  const pivot = (highs[idx] + lows[idx] + closes[idx]) / 3;
+  const r1 = 2 * pivot - lows[idx];
+  const s1 = 2 * pivot - highs[idx];
+  return {
+    support20: Math.min(...slice20L),
+    resistance20: Math.max(...slice20H),
+    support60: Math.min(...slice60L),
+    resistance60: Math.max(...slice60H),
+    pivot,
+    r1,
+    s1,
   };
 }
 
@@ -288,6 +340,31 @@ function generateSignals(data) {
     } else {
       signals.push({ indicator: 'Williams %R', signal: 'NEUTRAL', value: data.latestWilliamsR?.toFixed(1), reason: 'Normal range' });
     }
+  }
+
+  // Volume Confirmation & OBV
+  if (data.volumeRatio != null && data.volumeRatio >= 1.5) {
+    const bullishBar = data.latestEMA5 != null ? data.currentPrice >= data.latestEMA5 : true;
+    signals.push({
+      indicator: 'Volume',
+      signal: bullishBar ? 'BUY' : 'SELL',
+      value: `${data.volumeRatio.toFixed(1)}x`,
+      reason: `High volume spike (${data.volumeRatio.toFixed(1)}× 20d avg) ${bullishBar ? 'supporting upside' : 'with selling pressure'}`,
+    });
+  } else if (data.obvTrend === 'RISING') {
+    signals.push({
+      indicator: 'Volume (OBV)',
+      signal: 'BUY',
+      value: 'RISING',
+      reason: '10-day OBV trending higher (accumulation)',
+    });
+  } else if (data.obvTrend === 'FALLING') {
+    signals.push({
+      indicator: 'Volume (OBV)',
+      signal: 'SELL',
+      value: 'FALLING',
+      reason: '10-day OBV trending lower (distribution)',
+    });
   }
 
   // Overall signal summary

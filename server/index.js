@@ -3,12 +3,12 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { getQuote, getQuotesBatch, getFundamentals, getHistoricalData, searchTickers, getYahooNews, getUniverseInfo, getNewListings } from './services/yahooFinance.js';
+import { getQuote, getQuotesBatch, getFundamentals, getHistoricalData, searchTickers, getYahooNews, getUniverseInfo, getNewListings, getYahooStatus } from './services/yahooFinance.js';
 import { getMarketSnapshot, getScreeningBundle, getSnapshotQuotes, getSnapshotTechnicals } from './services/marketData.js';
 import { buildQuantView } from './services/quantView.js';
 import { computeIndicators } from './services/technicalAnalysis.js';
 import { initOpenRouter, analyzeStock, deepDailyPickAnalysis } from './services/geminiAnalyzer.js';
-import { cached, cacheSet, TTL } from './services/cache.js';
+import { cached, cacheSet, getCacheStats, isNseMarketHours, TTL } from './services/cache.js';
 import { getForecast, getTimesfmPicks, getUniverseStatus, UNIVERSES } from './services/timesfmForecast.js';
 import { screenStraddles } from './services/straddle.js';
 import { loadRepoJson } from './services/repoJson.js';
@@ -84,11 +84,36 @@ app.get('/api/new-listings', (req, res) => {
   res.json({ success: true, data: getNewListings(days) });
 });
 
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    uptimeSec: Math.round(process.uptime()),
+    marketOpen: isNseMarketHours(),
+    yahoo: getYahooStatus(),
+    cache: getCacheStats(),
+    aiConfigured: Boolean(
+      process.env.OPENROUTER_API_KEY &&
+      process.env.OPENROUTER_API_KEY !== 'your_openrouter_api_key_here' &&
+      process.env.OPENROUTER_API_KEY !== 'sk-or-v1-your-openrouter-api-key-here'
+    ),
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/chart/:ticker', async (req, res) => {
   try {
     const period = req.query.period || '1d';
     const data = await getHistoricalData(req.params.ticker, period);
-    res.json({ success: true, data });
+    const indicators = computeIndicators(data);
+    res.json({
+      success: true,
+      data,
+      chartIndicators: indicators.series,
+      technicals: {
+        current: indicators.current,
+        signals: indicators.signals,
+      },
+    });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }
@@ -122,44 +147,114 @@ app.get('/api/news/:ticker', async (req, res) => {
   }
 });
 
+function rejectIfUnreliable(ticker, snap, res) {
+  const { quote, history: dailyChart, sources } = snap;
+  const fakePriceOrHistory = sources?.quote === 'synthetic'
+    || quote?._synthetic === true
+    || sources?.history === 'synthetic'
+    || !dailyChart
+    || dailyChart.length < 5;
+
+  if (!fakePriceOrHistory) return false;
+
+  const reason = sources?.quote === 'synthetic' || quote?._synthetic
+    ? 'Live quote unavailable'
+    : 'Not enough reliable history';
+  console.warn(`  ⛔ Refusing analysis for ${ticker}: ${reason}`);
+  res.status(422).json({
+    success: false,
+    error: `${ticker} cannot be analyzed reliably right now: ${reason}. Try again once exchange data is available.`,
+    analysisAvailable: false,
+    sourceStatus: sources,
+  });
+  return true;
+}
+
+function shapeMarketPayload(snap) {
+  const { quote, fundamentals, history, technicals, news, timesfm, marketRegime, quantView, sources, asOf } = snap;
+  return {
+    quote,
+    fundamentals,
+    technicals: {
+      current: technicals.current,
+      signals: technicals.signals,
+    },
+    chartData: history,
+    chartIndicators: technicals.series,
+    news,
+    timesfm: timesfm || null,
+    marketRegime: marketRegime || null,
+    quantView: quantView || null,
+    sources,
+    asOf,
+  };
+}
+
+// Fast market-data leg for progressive dashboard rendering (no LLM wait).
+app.get('/api/market/:ticker', async (req, res) => {
+  try {
+    const ticker = req.params.ticker;
+    const snap = await getMarketSnapshot(ticker, '1d');
+    if (rejectIfUnreliable(ticker, snap, res)) return;
+    res.json({
+      success: true,
+      data: shapeMarketPayload(snap),
+      synthetic: snap.synthetic,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// AI-only leg (reads cached market snapshot in RAM, runs OpenRouter analysis).
+app.get('/api/analyze/:ticker/ai', async (req, res) => {
+  try {
+    const ticker = req.params.ticker;
+    const snap = await getMarketSnapshot(ticker, '1d');
+    if (rejectIfUnreliable(ticker, snap, res)) return;
+
+    const cleanFundamentals = (snap.sources?.fundamentals === 'synthetic' || snap.fundamentals?._synthetic)
+      ? null
+      : snap.fundamentals;
+
+    const aiAnalysis = await analyzeStock(ticker, {
+      quote: snap.quote,
+      fundamentals: cleanFundamentals,
+      dailyTechnicals: snap.technicals,
+      news: snap.news,
+      timesfm: snap.timesfm,
+      quantView: snap.quantView || null,
+      marketRegime: snap.marketRegime || null,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        aiAnalysis,
+        sources: snap.sources,
+        asOf: snap.asOf,
+      },
+    });
+  } catch (error) {
+    console.error(`❌ AI analysis failed for ${req.params.ticker}:`, error.message);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 app.get('/api/analyze/:ticker', async (req, res) => {
   try {
     const ticker = req.params.ticker;
     console.log(`\n🔍 Analyzing ${ticker} for Investment...`);
 
     const snap = await getMarketSnapshot(ticker, '1d');
-    const { quote, fundamentals, history: dailyChart, news, timesfm, technicals: dailyTechnicals, sources } = snap;
+    if (rejectIfUnreliable(ticker, snap, res)) return;
 
-    // Guard against fake quotes or fake/insufficient price history.
-    // Real quote + at least 5 bars of real chart is required (allows new IPOs / listings).
-    const fakePriceOrHistory = sources?.quote === 'synthetic'
-      || quote?._synthetic === true
-      || sources?.history === 'synthetic'
-      || !dailyChart
-      || dailyChart.length < 5;
-
-    if (fakePriceOrHistory) {
-      const reason = sources?.quote === 'synthetic' || quote?._synthetic
-        ? 'Live quote unavailable'
-        : 'Not enough reliable history';
-      console.warn(`  ⛔ Refusing AI analysis for ${ticker}: ${reason}`);
-      return res.status(422).json({
-        success: false,
-        error: `${ticker} cannot be analyzed reliably right now: ${reason}. Try again once exchange data is available.`,
-        analysisAvailable: false,
-        sourceStatus: sources,
-      });
-    }
-
-    // If fundamentals are synthetic, treat as null so AI evaluates technicals/price/news
-    // without hallucinating fake financial metrics.
+    const { quote, fundamentals, news, timesfm, technicals: dailyTechnicals, sources } = snap;
     const cleanFundamentals = (sources?.fundamentals === 'synthetic' || fundamentals?._synthetic)
       ? null
       : fundamentals;
 
     console.log(`  ✅ Market & News Data fetched${timesfm ? ' (incl. TimesFM quant)' : ''} [${sources.quote}/${sources.fundamentals}/${sources.history}]`);
-
-    console.log(`  ✅ Technical Indicators (Daily) complete`);
 
     const aiAnalysis = await analyzeStock(ticker, {
       quote,
@@ -168,30 +263,17 @@ app.get('/api/analyze/:ticker', async (req, res) => {
       news,
       timesfm,
       quantView: snap.quantView || null,
+      marketRegime: snap.marketRegime || null,
     });
     console.log(`  ✅ AI Investment Analysis complete`);
-
-    const isSynthetic = snap.synthetic;
-    console.log(`  📊 Synthetic data: ${isSynthetic}`);
 
     res.json({
       success: true,
       data: {
-        quote,
-        fundamentals,
-        technicals: {
-          current: dailyTechnicals.current,
-          signals: dailyTechnicals.signals,
-        },
-        chartData: dailyChart,
-        chartIndicators: dailyTechnicals.series,
-        news,
+        ...shapeMarketPayload(snap),
         aiAnalysis,
-        timesfm: timesfm || null,
-        sources,
-        asOf: snap.asOf,
       },
-      synthetic: isSynthetic,
+      synthetic: snap.synthetic,
     });
   } catch (error) {
     console.error(`❌ Analysis failed for ${req.params.ticker}:`, error.message);
@@ -222,6 +304,7 @@ app.post('/api/watchlist/scan', async (req, res) => {
             skipFundamentals: true,
           });
           const { quote, technicals } = bundle;
+          const emaSig = technicals.signals.individual.find(s => s.indicator.startsWith('EMA'));
 
           return {
             ticker: ticker.toUpperCase(),
@@ -229,6 +312,7 @@ app.post('/api/watchlist/scan', async (req, res) => {
             price: quote.price,
             change: quote.changePercent,
             signal: technicals.signals.summary.overall,
+            emaSignal: emaSig?.signal || null,
             buySignals: technicals.signals.summary.buy,
             sellSignals: technicals.signals.summary.sell,
             rsi: technicals.current.rsi,

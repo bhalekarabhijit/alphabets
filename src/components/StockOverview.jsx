@@ -1,4 +1,4 @@
-export default function StockOverview({ quote, synthetic = false, className = '' }) {
+export default function StockOverview({ quote, marketRegime = null, synthetic = false, className = '' }) {
   if (!quote) return null;
 
   const isPositive = quote.change >= 0;
@@ -90,6 +90,28 @@ export default function StockOverview({ quote, synthetic = false, className = ''
           <span className="volume-label">{volumeRatio.toFixed(0)}%</span>
         </div>
       </div>
+
+      {marketRegime && (
+        <div className="regime-bar">
+          <span className="regime-chip">
+            Nifty 50: <strong className={marketRegime.niftyTrend === 'BULLISH' ? 'positive' : marketRegime.niftyTrend === 'BEARISH' ? 'negative' : ''}>
+              {marketRegime.niftyPrice?.toLocaleString('en-IN')} ({marketRegime.niftyTrend})
+            </strong>
+          </span>
+          {marketRegime.indiaVix != null && (
+            <span className="regime-chip">
+              VIX: <strong>{marketRegime.indiaVix.toFixed(1)}</strong>
+            </span>
+          )}
+          {marketRegime.relativeStrength20d != null && (
+            <span className="regime-chip">
+              20D RS: <strong className={marketRegime.relativeStrength20d >= 0 ? 'positive' : 'negative'}>
+                {marketRegime.relativeStrength20d >= 0 ? '+' : ''}{marketRegime.relativeStrength20d.toFixed(1)}%
+              </strong>
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

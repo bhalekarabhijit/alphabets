@@ -88,6 +88,15 @@ export async function cached(key, ttlOrFn, fn) {
   return p;
 }
 
+export function getCacheStats() {
+  return {
+    activeEntries: store.size,
+    staleEntries: staleStore.size,
+    inflight: inflight.size,
+    marketHours: isNseMarketHours(),
+  };
+}
+
 export const TTL = {
   QUOTE: 60 * 1000,          // 1 min — prices move fast
   CHART_INTRADAY: 5 * 60 * 1000,

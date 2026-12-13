@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 const DEFAULT_WATCHLIST = ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'ICICIBANK.NS'];
 
@@ -12,19 +12,47 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
     }
   });
   const [newTicker, setNewTicker] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [scanResults, setScanResults] = useState([]);
   const [scanning, setScanning] = useState(false);
+  const debounceRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem('alphabets_watchlist', JSON.stringify(watchlist));
+    try { localStorage.setItem('alphabets_watchlist', JSON.stringify(watchlist)); } catch { /* ignore */ }
   }, [watchlist]);
 
-  const addTicker = () => {
-    const ticker = newTicker.trim().toUpperCase();
-    if (ticker && !watchlist.includes(ticker)) {
-      setWatchlist([...watchlist, ticker]);
-      setNewTicker('');
+  const handleInputChange = (val) => {
+    setNewTicker(val);
+    clearTimeout(debounceRef.current);
+    const q = val.trim();
+    if (!q) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      return;
     }
+    debounceRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`${apiBase}/search?q=${encodeURIComponent(q)}&fast=1`);
+        const j = await res.json();
+        if (j.success) {
+          setSuggestions(j.data.slice(0, 6));
+          setShowSuggestions(true);
+        }
+      } catch { /* ignore */ }
+    }, 30);
+  };
+
+  const addTicker = (sym) => {
+    const raw = (sym ?? newTicker).trim().toUpperCase();
+    if (!raw) return;
+    const ticker = raw.includes('.') || raw.startsWith('^') ? raw : `${raw}.NS`;
+    if (!watchlist.includes(ticker)) {
+      setWatchlist([...watchlist, ticker]);
+    }
+    setNewTicker('');
+    setSuggestions([]);
+    setShowSuggestions(false);
   };
 
   const removeTicker = (ticker) => {
@@ -62,24 +90,43 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
         <span className="card-meta">{watchlist.length} stocks</span>
       </div>
 
-      <div className="watchlist-input-row">
+      <div className="watchlist-input-row autocomplete-wrap">
         <input
           id="watchlist-ticker-input"
           className="input-pill"
           type="text"
-          placeholder="Add ticker (e.g. RELIANCE.NS)"
+          placeholder="Add stock or name (e.g. ETERNAL)"
           value={newTicker}
-          onChange={(e) => setNewTicker(e.target.value)}
+          onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          maxLength={10}
+          onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+          maxLength={24}
+          autoComplete="off"
         />
         <button
           id="watchlist-add-button"
           className="btn-secondary"
-          onClick={addTicker}
+          onClick={() => addTicker()}
         >
           + Add
         </button>
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="search-suggestions">
+            {suggestions.map((s) => (
+              <div
+                key={s.symbol}
+                className="search-suggestion-item"
+                onClick={() => addTicker(s.symbol)}
+              >
+                <div>
+                  <span className="suggestion-symbol">{s.symbol}</span>
+                  <span className="suggestion-name">{s.name}</span>
+                </div>
+                <span className="suggestion-exchange">{s.exchange}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <table className="data-table">
@@ -88,6 +135,7 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
             <th>Ticker</th>
             <th>Price</th>
             <th>Change</th>
+            <th>EMA</th>
             <th>Signal</th>
             <th></th>
           </tr>
@@ -112,6 +160,13 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
                   {result?.change != null ? (
                     <span className={result.change >= 0 ? 'positive' : 'negative'}>
                       {result.change >= 0 ? '+' : ''}{result.change.toFixed(2)}%
+                    </span>
+                  ) : '—'}
+                </td>
+                <td>
+                  {result?.emaSignal ? (
+                    <span className={`signal-badge ${result.emaSignal.toLowerCase()}`}>
+                      {result.emaSignal}
                     </span>
                   ) : '—'}
                 </td>

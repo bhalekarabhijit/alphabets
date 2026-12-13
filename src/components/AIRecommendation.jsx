@@ -1,4 +1,38 @@
-export default function AIRecommendation({ analysis, quote, className = '' }) {
+export default function AIRecommendation({ analysis, quote, loading = false, error = null, className = '' }) {
+  if (loading && !analysis) {
+    return (
+      <div className={`card ai-recommendation fade-in ${className}`}>
+        <div className="card-header">
+          <div className="card-title">AI Recommendation</div>
+          <span className="card-meta">Generating thesis…</span>
+        </div>
+        <div className="ai-skeleton">
+          <div className="skeleton-line wide" />
+          <div className="skeleton-line medium" />
+          <div className="skeleton-grid">
+            <div className="skeleton-box" />
+            <div className="skeleton-box" />
+            <div className="skeleton-box" />
+          </div>
+          <div className="skeleton-line wide" />
+          <div className="skeleton-line" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !analysis) {
+    return (
+      <div className={`card ai-recommendation fade-in ${className}`}>
+        <div className="card-header">
+          <div className="card-title">AI Recommendation</div>
+          <span className="risk-badge high">UNAVAILABLE</span>
+        </div>
+        <div className="forecast-note">{error}</div>
+      </div>
+    );
+  }
+
   if (!analysis) return null;
 
   const action = (analysis.action || 'HOLD').toUpperCase();
