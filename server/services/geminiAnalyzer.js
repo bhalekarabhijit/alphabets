@@ -13,16 +13,18 @@ export function initOpenRouter(apiKey) {
 // (owl-alpha, deepseek-v4-flash, qwen3-coder all died this way), so we try
 // each in order instead of hardcoding one. Override with OPENROUTER_MODELS
 // env var (comma-separated). Verified live 2026-09-05: all $0 + JSON mode.
-// Live benchmarked 2026-11-22:
-// - Nemotron 3.5 Super VL: PASS JSON (1.7s in final run), 1M context.
-// - Baidu ERNIE 5.5 Flash: PASS JSON (1.37s), 1M context.
-// - Liquid LFM3-1.7B: PASS JSON (0.93s), 262K context.
-// Ling 3.2 Flash, Gemma 4 26B, and Particle-1 were live catalog entries but
-// returned 429 or not useful; they are intentionally not in the default chain.
+// Live benchmarked 2026-12-13:
+// - meta/muse-ember-1.1:free: PASS JSON (~13s), tiny reasoning footprint.
+// - nvidia/nemotron-3.5-super-vl:free: PASS JSON (~15s), 1M context.
+// - nvidia/nemotron-3-ultra-550b-a55b:free: PASS JSON (~20s), strong backup.
+// - google/gemma-4-31b-it:free: non-reasoning JSON fallback (when not 429).
+// baidu/ernie-5.5-flash-preview:free was delisted; liquid/lfm-3-1.7b:free
+// burns 7k+ reasoning tokens and frequently leaves content empty.
 const DEFAULT_MODELS = [
+  'meta/muse-ember-1.1:free',
   'nvidia/nemotron-3.5-super-vl:free',
-  'baidu/ernie-5.5-flash-preview:free',
-  'liquid/lfm-3-1.7b:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'google/gemma-4-31b-it:free',
 ];
 
 function getModelChain() {
@@ -33,6 +35,24 @@ function getModelChain() {
 function isModelGone(error) {
   const msg = (error.message || '').toLowerCase();
   return error.status === 404 || msg.includes('404') || msg.includes('no endpoints');
+}
+
+function extractJson(text) {
+  if (!text || typeof text !== 'string') return null;
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Strip markdown code fences or prose around the outermost JSON object
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1));
+      } catch { /* fall through */ }
+    }
+  }
+  return null;
 }
 
 async function tryModel(model, prompt, maxTokens, useJsonMode) {
@@ -50,46 +70,31 @@ async function tryModel(model, prompt, maxTokens, useJsonMode) {
   };
   if (useJsonMode) body.response_format = { type: 'json_object' };
 
-  let response;
-  try {
-    response = await client.chat.completions.create(body, {
-      // OpenAI-SDK style timeout: provider network failures must not hang an
-      // interactive stock analysis for 2+ minutes.
-      maxRetries: 0,
-      timeout: 45000,
-    });
-  } catch (error) {
-    throw error;
-  }
+  const response = await client.chat.completions.create(body, {
+    maxRetries: 0,
+    timeout: 45000,
+  });
 
-  const text = response.choices?.[0]?.message?.content;
+  const msg = response.choices?.[0]?.message || {};
+  const text = (msg.content || '').trim();
   if (!text) {
+    // Some reasoning models occasionally place JSON in reasoning before stopping
+    const fromReasoning = extractJson(msg.reasoning || msg.reasoning_content);
+    if (fromReasoning) return fromReasoning;
     const err = new Error('Empty response from model');
     err.code = 'EMPTY_RESPONSE';
     throw err;
   }
 
-  // 1) strict parse
-  try {
-    return JSON.parse(text);
-  } catch {
-    // 2) fenced JSON / prose wrapper / truncated leading wrapper
-    const jsonMatches = text.match(/\{(?:[^{}]|\{[^{}]*\})*\}/g);
-    if (jsonMatches?.length) {
-      for (let i = jsonMatches.length - 1; i >= 0; i--) {
-        try { return JSON.parse(jsonMatches[i]); } catch {}
-      }
-    }
+  const parsed = extractJson(text);
+  if (parsed) return parsed;
 
-    // 3) fallback: if provider returned valid JSON but the SDK/logger
-    // mangled quotes? throw a typed parse error so callModel advances.
-    const err = new Error('Failed to parse AI response as JSON');
-    err.code = 'PARSE_ERROR';
-    throw err;
-  }
+  const err = new Error('Failed to parse AI response as JSON');
+  err.code = 'PARSE_ERROR';
+  throw err;
 }
 
-async function callModel(prompt, maxTokens = 4096) {
+async function callModel(prompt, maxTokens = 8192) {
   if (!client) {
     throw new Error('OpenRouter API not initialized. Set OPENROUTER_API_KEY in .env');
   }
@@ -98,10 +103,10 @@ async function callModel(prompt, maxTokens = 4096) {
   let lastError = null;
 
   for (const model of models) {
-    // Attempt 1: JSON mode. Attempt 2 (on 429): same model after backoff.
-    // Attempt 3: same model without JSON mode (some free models reject it).
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const useJsonMode = attempt < 3;
+    // Attempt 1: JSON mode. Attempt 2: plain mode without response_format
+    // (some reasoning models emit empty content when response_format is forced).
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const useJsonMode = attempt === 1;
       try {
         const parsed = await tryModel(model, prompt, maxTokens, useJsonMode);
         if (model !== models[0]) console.log(`  ↪ AI response via fallback model ${model}`);
@@ -110,26 +115,22 @@ async function callModel(prompt, maxTokens = 4096) {
         lastError = error;
         if (isModelGone(error)) {
           console.warn(`⚠️  Model ${model} unavailable (${error.message?.slice(0, 80)}). Trying next...`);
-          break; // next model, don't waste retries on a dead endpoint
-        }
-        if (error.status === 429 || (error.message && error.message.includes('429'))) {
-          // Provider cooldown: immediate retry is useless against upstream
-          // saturation. Move to the next model at once; the provider may
-          // become available on a future user request.
-          if (attempt < 2) {
-            console.warn(`⏳ OpenRouter rate limited on ${model}. Trying next attempt immediately...`);
-            continue;
-          }
-          console.warn(`⏳ ${model} still rate-limited. Trying next model...`);
           break;
         }
-        if (error.status === 400 && useJsonMode) continue; // retry without JSON mode
+        if (error.status === 429 || (error.message && error.message.includes('429'))) {
+          console.warn(`⏳ ${model} rate-limited (429). Trying next model...`);
+          break;
+        }
+        if (useJsonMode && (error.status === 400 || error.code === 'EMPTY_RESPONSE' || error.code === 'PARSE_ERROR')) {
+          console.warn(`⚠️  Model ${model} returned ${error.code || error.status} in JSON mode; retrying plain mode...`);
+          continue;
+        }
         if (error.code === 'EMPTY_RESPONSE' || error.code === 'PARSE_ERROR' ||
             (error.status >= 500 && error.status < 600) || error.name === 'TimeoutError') {
           console.warn(`⚠️  Model ${model} returned ${error.code || error.status || 'timeout'}. Trying next...`);
-          break; // malformed/server/timeout error: next model, don't fail the request
+          break;
         }
-        throw error; // auth errors etc: fail fast, don't mask them
+        throw error;
       }
     }
   }
