@@ -70,5 +70,14 @@
     "target": 1600,
     "stop": 1450,
     "confidence": 72
+  },
+  {
+    "date": "2026-12-15",
+    "ticker": "BAJAJFINSV.NS",
+    "action": "SWING",
+    "entry": 1890.9,
+    "target": 2075,
+    "stop": 1802,
+    "confidence": 70
   }
 ]
