@@ -2,20 +2,6 @@
   "open": [
     {
       "status": "open",
-      "underlying": "RELIANCE",
-      "strike": 1350,
-      "expiry": "2026-12-29",
-      "entryDate": "2026-11-24",
-      "entryCost": 90.75,
-      "entrySpot": 1351,
-      "entryEdge": 1.83,
-      "entryBreakevenPct": 6.72,
-      "lastValue": 107.45,
-      "lastSpot": 1240,
-      "lastChecked": "2026-12-16"
-    },
-    {
-      "status": "open",
       "underlying": "TITAN",
       "strike": 4700,
       "expiry": "2026-12-29",
@@ -24,9 +10,9 @@
       "entrySpot": 4680,
       "entryEdge": 1.68,
       "entryBreakevenPct": 5.71,
-      "lastValue": 159,
-      "lastSpot": 4734,
-      "lastChecked": "2026-12-16"
+      "lastValue": 142.45,
+      "lastSpot": 4694.6,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -38,9 +24,9 @@
       "entrySpot": 1388.6,
       "entryEdge": 1.49,
       "entryBreakevenPct": 6.17,
-      "lastValue": 66.3,
-      "lastSpot": 1440,
-      "lastChecked": "2026-12-16"
+      "lastValue": 54.949999999999996,
+      "lastSpot": 1429.7,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -52,9 +38,9 @@
       "entrySpot": 2460,
       "entryEdge": 1.43,
       "entryBreakevenPct": 7.39,
-      "lastValue": 141.15,
-      "lastSpot": 2562.1,
-      "lastChecked": "2026-12-16"
+      "lastValue": 109.7,
+      "lastSpot": 2495,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -66,9 +52,9 @@
       "entrySpot": 509,
       "entryEdge": 1.42,
       "entryBreakevenPct": 5.27,
-      "lastValue": 17.549999999999997,
-      "lastSpot": 517,
-      "lastChecked": "2026-12-16"
+      "lastValue": 17,
+      "lastSpot": 518.9,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -80,9 +66,9 @@
       "entrySpot": 1130,
       "entryEdge": 1.3,
       "entryBreakevenPct": 7.69,
-      "lastValue": 54.150000000000006,
-      "lastSpot": 1127.8,
-      "lastChecked": "2026-12-16"
+      "lastValue": 60.9,
+      "lastSpot": 1095.2,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -94,9 +80,9 @@
       "entrySpot": 862,
       "entryEdge": 1.38,
       "entryBreakevenPct": 6.07,
-      "lastValue": 29.95,
-      "lastSpot": 879,
-      "lastChecked": "2026-12-16"
+      "lastValue": 27.3,
+      "lastSpot": 877.5,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -108,9 +94,9 @@
       "entrySpot": 271.65,
       "entryEdge": 4.86,
       "entryBreakevenPct": 7.4,
-      "lastValue": 16.25,
-      "lastSpot": 257.45,
-      "lastChecked": "2026-12-16"
+      "lastValue": 18.5,
+      "lastSpot": 254,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -122,9 +108,9 @@
       "entrySpot": 1084.8,
       "entryEdge": 1.65,
       "entryBreakevenPct": 6.22,
-      "lastValue": 41.400000000000006,
-      "lastSpot": 1079.2,
-      "lastChecked": "2026-12-16"
+      "lastValue": 37.55,
+      "lastSpot": 1072.6,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -136,9 +122,9 @@
       "entrySpot": 1141,
       "entryEdge": 1.32,
       "entryBreakevenPct": 4.02,
-      "lastValue": 67.35,
-      "lastSpot": 1074,
-      "lastChecked": "2026-12-16"
+      "lastValue": 56.949999999999996,
+      "lastSpot": 1082.8,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -150,9 +136,9 @@
       "entrySpot": 1644.4,
       "entryEdge": 2.12,
       "entryBreakevenPct": 2.62,
-      "lastValue": 42.05,
-      "lastSpot": 1633.3,
-      "lastChecked": "2026-12-16"
+      "lastValue": 42.15,
+      "lastSpot": 1659.5,
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -164,9 +150,9 @@
       "entrySpot": 4349,
       "entryEdge": 1.44,
       "entryBreakevenPct": 2.64,
-      "lastValue": 123.85,
+      "lastValue": 117.65,
       "lastSpot": 4290,
-      "lastChecked": "2026-12-16"
+      "lastChecked": "2026-12-17"
     },
     {
       "status": "open",
@@ -178,9 +164,9 @@
       "entrySpot": 25697.35,
       "entryEdge": 1.39,
       "entryBreakevenPct": 1.41,
-      "lastValue": 358.4,
-      "lastSpot": 25666.7,
-      "lastChecked": "2026-12-16"
+      "lastValue": 289.79999999999995,
+      "lastSpot": 25660.25,
+      "lastChecked": "2026-12-17"
     }
   ],
   "closed": [
@@ -1263,14 +1249,32 @@
       "exitReason": "expired — settled at intrinsic value",
       "exitValue": 54.4,
       "pnlPct": -32.38
+    },
+    {
+      "status": "closed",
+      "underlying": "RELIANCE",
+      "strike": 1350,
+      "expiry": "2026-12-29",
+      "entryDate": "2026-11-24",
+      "entryCost": 90.75,
+      "entrySpot": 1351,
+      "entryEdge": 1.83,
+      "entryBreakevenPct": 6.72,
+      "lastValue": null,
+      "lastSpot": 1240,
+      "lastChecked": "2026-12-17",
+      "exitDate": "2026-12-17",
+      "exitReason": "expired — settled at intrinsic value",
+      "exitValue": 106,
+      "pnlPct": 16.8
     }
   ],
   "stats": {
-    "updated": "2026-12-16",
-    "openCount": 13,
-    "closedCount": 60,
-    "winRate": 45,
-    "avgPnlPct": 6.19,
-    "totalPnlPct": 371.4
+    "updated": "2026-12-17",
+    "openCount": 12,
+    "closedCount": 61,
+    "winRate": 45.9,
+    "avgPnlPct": 6.36,
+    "totalPnlPct": 388.2
   }
 }
