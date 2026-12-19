@@ -140,11 +140,21 @@ test('papertrade prevents pre-expiry intrinsic settlement and detects legacy pre
   assert.equal(shouldSettleIntrinsic({ expiry: '2026-12-29' }, '2026-12-29'), true);
   assert.equal(shouldSettleIntrinsic({ expiry: '2026-12-29' }, '2026-12-30'), true);
 
+  // Fixture test (independent of live bot commits).
+  const fixtureClosed = [
+    { underlying: 'TCS', expiry: '2026-12-29', exitDate: '2026-12-10', exitReason: 'expired — settled at intrinsic value', pnlPct: -80 },
+    { underlying: 'INFY', expiry: '2026-12-29', exitDate: '2026-12-26', exitReason: 'take-profit +50%', pnlPct: 52 },
+  ];
+  const fxStats = computePaperStats([], fixtureClosed, '2026-12-19');
+  assert.equal(fxStats.legacyPrematureExits, 1);
+  assert.equal(fxStats.cleanStats.closedCount, 1);
+  assert.equal(fxStats.cleanStats.winRate, 100);
+  assert.equal(fxStats.cleanStats.avgNetPnlPct, 50.5);
+
+  // Active ledger should now contain zero premature exits after archiving legacy rows.
   const pt = JSON.parse(readFileSync(join(ROOT, 'papertrade/paper-trades.json'), 'utf-8'));
-  const stats = computePaperStats(pt.open, pt.closed, '2026-12-19');
-  assert.equal(stats.legacyPrematureExits, 15);
-  assert.equal(stats.cleanStats.closedCount, pt.closed.length - 15);
-  assert.ok(Number.isFinite(stats.cleanStats.avgNetPnlPct));
+  const stats = computePaperStats(pt.open || [], pt.closed || [], '2026-12-19');
+  assert.equal(stats.legacyPrematureExits, 0);
 });
 
 test('shared/nifty50.json has 50 unique entries with TMPV.NS and no dead TATAMOTORS.NS', () => {
