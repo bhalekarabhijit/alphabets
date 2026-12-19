@@ -124,41 +124,90 @@ export default function Straddle({ apiBase, className = '' }) {
   );
 }
 
+const PAPER_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'win', label: 'Wins' },
+  { id: 'loss', label: 'Losses' },
+  { id: 'tp', label: 'Take profit' },
+  { id: 'time', label: 'Time exit' },
+  { id: 'sl', label: 'Stop loss' },
+];
+
 function PaperTrackRecord({ paper }) {
+  const [filter, setFilter] = useState('all');
   if (!paper) return null;
   const s = paper.stats || {};
-  const clean = s.cleanStats || null;
+  const estCost = s.estCostPct ?? 1.5;
   const open = paper.open || [];
-  const closed = (paper.closed || []).slice(-5).reverse();
+  const allClosed = paper.closed || [];
+
+  const filteredClosed = allClosed.filter((p) => {
+    if (filter === 'win') return p.pnlPct > 0;
+    if (filter === 'loss') return p.pnlPct <= 0;
+    if (filter === 'tp') return (p.exitReason || '').startsWith('take-profit');
+    if (filter === 'time') return (p.exitReason || '').startsWith('time exit');
+    if (filter === 'sl') return (p.exitReason || '').startsWith('stop-loss');
+    return true;
+  });
+
+  const shownCount = filteredClosed.length;
+  const wins = filteredClosed.filter((p) => p.pnlPct > 0).length;
+  const winRate = shownCount ? (wins / shownCount) * 100 : null;
+  const avgGross = shownCount
+    ? filteredClosed.reduce((a, p) => a + (p.pnlPct ?? 0), 0) / shownCount
+    : null;
+  const avgNet = shownCount
+    ? filteredClosed.reduce((a, p) => a + (p.netPnlPct != null ? p.netPnlPct : (p.pnlPct ?? 0) - estCost), 0) / shownCount
+    : null;
+
+  const recentFiltered = [...filteredClosed].reverse().slice(0, 12);
 
   return (
     <div className="paper-panel">
-      <div className="section-subtitle">Paper track record 🤖</div>
+      <div className="section-subtitle">Paper track record</div>
       {s.legacyPrematureExits > 0 && (
         <div className="validation-note" style={{ marginBottom: '12px' }}>
-          Audit note: <strong>{s.legacyPrematureExits}</strong> historical trades exited early on missing chain data before expiry (bug now fixed in <code>track.mjs</code>). Clean stats below exclude them and deduct est. {s.estCostPct ?? 1.5}% round-trip costs.
+          Audit note: <strong>{s.legacyPrematureExits}</strong> historical trades exited early on missing chain data before expiry (bug now fixed in <code>track.mjs</code>). Clean stats below exclude them and deduct est. {estCost}% round-trip costs.
         </div>
       )}
+
+      {allClosed.length > 0 && (
+        <div className="paper-filter-row" role="group" aria-label="Filter closed paper trades">
+          {PAPER_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`period-tab compact ${filter === f.id ? 'active' : ''}`}
+              aria-pressed={filter === f.id}
+              onClick={() => setFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="paper-stats">
         <div className="paper-stat">
-          <div className="meta-label">Open</div>
-          <div className="mono">{s.openCount ?? open.length}</div>
-        </div>
-        <div className="paper-stat">
-          <div className="meta-label">Clean Closed</div>
+          <div className="meta-label">{filter === 'all' ? 'Open / Closed' : 'Shown trades'}</div>
           <div className="mono">
-            {clean ? clean.closedCount : (s.closedCount ?? 0)}
-            {s.legacyPrematureExits > 0 && <span className="card-meta"> / {s.closedCount}</span>}
+            {filter === 'all' ? `${s.openCount ?? open.length} / ${shownCount}` : `${shownCount} / ${allClosed.length}`}
           </div>
         </div>
         <div className="paper-stat">
-          <div className="meta-label">Clean Win Rate</div>
-          <div className="mono">{(clean?.winRate ?? s.winRate) != null ? `${clean?.winRate ?? s.winRate}%` : '—'}</div>
+          <div className="meta-label">Win rate</div>
+          <div className="mono">{winRate != null ? `${winRate.toFixed(1)}%` : '—'}</div>
         </div>
         <div className="paper-stat">
-          <div className="meta-label">Avg Net P&amp;L</div>
-          <div className={`mono ${(clean?.avgNetPnlPct ?? s.avgPnlPct) > 0 ? 'positive' : (clean?.avgNetPnlPct ?? s.avgPnlPct) < 0 ? 'negative' : ''}`}>
-            {(clean?.avgNetPnlPct ?? s.avgPnlPct) != null ? `${(clean?.avgNetPnlPct ?? s.avgPnlPct) > 0 ? '+' : ''}${clean?.avgNetPnlPct ?? s.avgPnlPct}%` : '—'}
+          <div className="meta-label">Avg gross P&amp;L</div>
+          <div className={`mono ${avgGross > 0 ? 'positive' : avgGross < 0 ? 'negative' : ''}`}>
+            {avgGross != null ? `${avgGross > 0 ? '+' : ''}${avgGross.toFixed(1)}%` : '—'}
+          </div>
+        </div>
+        <div className="paper-stat">
+          <div className="meta-label">Avg net (est. {estCost}% cost)</div>
+          <div className={`mono ${avgNet > 0 ? 'positive' : avgNet < 0 ? 'negative' : ''}`}>
+            {avgNet != null ? `${avgNet > 0 ? '+' : ''}${avgNet.toFixed(1)}%` : '—'}
           </div>
         </div>
       </div>
@@ -187,25 +236,35 @@ function PaperTrackRecord({ paper }) {
         </>
       )}
 
-      {closed.length > 0 && (
+      {recentFiltered.length > 0 && (
         <>
-          <div className="meta-label" style={{ margin: '12px 0 6px' }}>Recently closed</div>
+          <div className="meta-label" style={{ margin: '12px 0 6px' }}>
+            {filter === 'all' ? `Recently closed (showing ${recentFiltered.length} of ${shownCount})` : `Matching trades (showing ${recentFiltered.length} of ${shownCount})`}
+          </div>
           <div className="picks-list">
-            {closed.map((p, i) => (
-              <div key={i} className="pick-row" style={{ cursor: 'default' }}>
-                <div className="pick-info">
-                  <div className="pick-symbol">{p.underlying} {p.strike}</div>
-                  <div className="pick-name-sm">{p.exitReason} · {p.exitDate}</div>
-                </div>
-                <div className="pick-numbers">
-                  <div className={`mono ${p.pnlPct > 0 ? 'positive' : 'negative'}`}>
-                    {p.pnlPct >= 0 ? '+' : ''}{p.pnlPct?.toFixed(1)}%
+            {recentFiltered.map((p, i) => {
+              const net = p.netPnlPct != null ? p.netPnlPct : (p.pnlPct ?? 0) - estCost;
+              return (
+                <div key={i} className="pick-row" style={{ cursor: 'default' }}>
+                  <div className="pick-info">
+                    <div className="pick-symbol">{p.underlying} {p.strike}</div>
+                    <div className="pick-name-sm">{p.exitReason} · {p.exitDate}</div>
+                  </div>
+                  <div className="pick-numbers">
+                    <div className={`mono ${p.pnlPct > 0 ? 'positive' : 'negative'}`}>
+                      {p.pnlPct >= 0 ? '+' : ''}{p.pnlPct?.toFixed(1)}%
+                    </div>
+                    <div className="card-meta mono">net {net >= 0 ? '+' : ''}{net.toFixed(1)}%</div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </>
+      )}
+
+      {allClosed.length > 0 && recentFiltered.length === 0 && (
+        <div className="forecast-note" style={{ marginTop: '8px' }}>No closed trades match this filter.</div>
       )}
 
       <div className="forecast-note" style={{ marginTop: '12px' }}>

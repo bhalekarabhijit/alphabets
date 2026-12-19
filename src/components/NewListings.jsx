@@ -17,7 +17,7 @@ export default function NewListings({ apiBase, onAnalyze, className = '' }) {
 
   return (
     <div className={`new-listings fade-in ${className}`}>
-      <div className="new-listings-title">🆕 Listed in the last 30 days</div>
+      <div className="new-listings-title">Listed in the last 30 days</div>
       <div className="new-listings-row">
         {listings.map(s => (
           <button key={s.symbol} className="new-listing-chip" onClick={() => onAnalyze(s.symbol)}>

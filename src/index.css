@@ -1023,15 +1023,24 @@ html.dark .hero-title .accent {
 }
 
 .paper-stat {
-  text-align: center;
-  padding: var(--spacing-sm);
-  background: var(--surface-soft);
-  border-radius: var(--rounded-lg);
+  text-align: left;
+  padding: var(--spacing-sm) 0;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
 }
 
 .paper-stat .mono {
   font-size: 16px;
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--spacing-sm);
 }
 
 /* ============================================ */
@@ -1049,6 +1058,7 @@ html.dark .hero-title .accent {
   font-size: 32px;
   font-weight: 500;
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.5px;
 }
 
@@ -1056,6 +1066,7 @@ html.dark .hero-title .accent {
   font-size: 22px;
   font-weight: 500;
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
@@ -1187,23 +1198,24 @@ html.dark .hero-title .accent {
 }
 
 .meta-item {
-  padding: var(--spacing-base);
-  background: var(--surface-soft);
-  border-radius: var(--rounded-lg);
+  padding: var(--spacing-sm) 0;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
 }
 
 .meta-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: var(--spacing-xxs);
+  letter-spacing: 0;
+  margin-bottom: 2px;
 }
 
 .meta-value {
   font-size: 15px;
   font-weight: 500;
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
@@ -1405,24 +1417,25 @@ html.dark .hero-title .accent {
 }
 
 .target-item {
-  text-align: center;
-  padding: var(--spacing-base);
-  background: var(--surface-soft);
-  border-radius: var(--rounded-lg);
+  text-align: left;
+  padding: var(--spacing-sm) 0;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
 }
 
 .target-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: var(--spacing-xs);
+  letter-spacing: 0;
+  margin-bottom: 2px;
 }
 
 .target-value {
   font-size: 18px;
   font-weight: 500;
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .target-value.entry { color: var(--primary); }
@@ -1478,18 +1491,17 @@ html.dark .hero-title .accent {
 
 /* Scores */
 .section-subtitle {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: var(--ink);
+  letter-spacing: 0;
   margin: var(--spacing-lg) 0 var(--spacing-sm);
 }
 
 .ai-scores {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: var(--spacing-sm);
+  gap: 0 var(--spacing-lg);
   margin: var(--spacing-base) 0;
 }
 
@@ -1497,9 +1509,10 @@ html.dark .hero-title .accent {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-base);
-  background: var(--surface-soft);
-  border-radius: var(--rounded-lg);
+  padding: var(--spacing-sm) 0;
+  background: transparent;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
 }
 
 .score-bar-wrap {
@@ -1675,9 +1688,10 @@ html.dark .hero-title .accent {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-sm) var(--spacing-base);
-  background: var(--surface-soft);
-  border-radius: var(--rounded-lg);
+  padding: var(--spacing-sm) var(--spacing-sm);
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--hairline-soft);
   border-left: 3px solid transparent;
 }
 
@@ -2270,6 +2284,7 @@ html.dark .hero-title .accent {
 
 .mono {
   font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .empty-text {
@@ -2420,18 +2435,13 @@ html.dark .search-suggestion-item:hover {
   background: var(--surface-soft);
 }
 
-html.dark .stock-meta-grid .meta-item,
-html.dark .target-item,
-html.dark .score-item,
-html.dark .signal-card,
 html.dark .signal-summary-bar,
 html.dark .week52-gauge,
 html.dark .pick-horizon,
 html.dark .pick-thesis,
 html.dark .news-item,
 html.dark .ai-detailed-analysis,
-html.dark .math-item,
-html.dark .fundamental-category .metric-row {
+html.dark .math-item {
   background: var(--surface-soft);
 }
 

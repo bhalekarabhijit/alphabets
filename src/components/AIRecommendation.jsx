@@ -59,15 +59,11 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
     <div className={`card ai-recommendation ${actionClass} fade-in ${className}`}>
       <div className="card-header">
         <div className="card-title">AI Recommendation</div>
-        <span className={`risk-badge ${riskClass}`}>
-          {riskLevel === 'LOW' ? '🟢' : riskLevel === 'HIGH' ? '🔴' : '🟡'} {riskLevel}
-        </span>
+        <span className={`risk-badge ${riskClass}`}>{riskLevel}</span>
       </div>
 
       <div className="ai-verdict">
-        <div className={`ai-action-badge ${actionClass}`}>
-          {action === 'BUY' ? '📈' : action === 'SELL' ? '📉' : '⏸️'} {action}
-        </div>
+        <div className={`ai-action-badge ${actionClass}`}>{action}</div>
       </div>
 
       <div className="ai-confidence">
@@ -113,8 +109,7 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
 
       {analysis.time_horizon && (
         <div className="time-horizon">
-          <span>⏱️</span>
-          Time Horizon: <strong>{analysis.time_horizon}</strong>
+          Time horizon: <strong>{analysis.time_horizon}</strong>
         </div>
       )}
 
@@ -130,7 +125,6 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
 
       {analysis.mind_changer && (
         <div className="mind-changer">
-          <span>🔄</span>
           <span><strong>Would flip this:</strong> {analysis.mind_changer}</span>
         </div>
       )}
@@ -181,7 +175,7 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
           <ul className="risk-list">
             {analysis.risks.map((r, i) => (
               <li key={i} className="risk-item">
-                <span className="risk-icon">⚠️</span>
+                <span className="risk-icon">•</span>
                 <span>{r}</span>
               </li>
             ))}

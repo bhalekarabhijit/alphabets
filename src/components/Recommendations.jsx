@@ -193,7 +193,7 @@ function Scorecard({ scorecard, onAnalyze }) {
 
   return (
     <div className="paper-panel">
-      <div className="section-subtitle">Model scorecard 📊</div>
+      <div className="section-subtitle">Model scorecard</div>
       {results.length > 0 ? (
         <>
           <div className="paper-stats">

@@ -85,7 +85,7 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
         disabled={loading || holdings.length === 0}
         style={{ marginTop: '12px' }}
       >
-        {loading ? 'Briefing…' : '☀️ Get morning brief'}
+        {loading ? 'Briefing…' : 'Get morning brief'}
       </button>
 
       {error && <div className="refresh-status error" style={{ marginTop: '12px' }}>{error}</div>}
@@ -126,7 +126,7 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
               <div className="section-subtitle">Watch out</div>
               <ul className="risk-list">
                 {brief.brief.risks.map((r, i) => (
-                  <li key={i} className="risk-item"><span className="risk-icon">⚠️</span><span>{r}</span></li>
+                  <li key={i} className="risk-item"><span className="risk-icon">•</span><span>{r}</span></li>
                 ))}
               </ul>
             </>

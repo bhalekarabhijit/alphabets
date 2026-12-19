@@ -15,10 +15,7 @@ export default function DailyPick({ data, onAnalyzeStock, className = '' }) {
   return (
     <div className={`card daily-pick fade-in ${className}`}>
       <div className="card-header">
-        <div className="card-title">
-          <span className="daily-pick-badge">🎯</span>
-          Today's AI Investment Pick
-        </div>
+        <div className="card-title">Today's AI Investment Pick</div>
         <div className="daily-pick-meta">
           <span>{data.candidates_analyzed} stocks analyzed</span>
           <span className="meta-dot">·</span>
@@ -33,9 +30,7 @@ export default function DailyPick({ data, onAnalyzeStock, className = '' }) {
         </div>
         <div className="pick-badges">
           <span className={`action-badge ${action.toLowerCase()}`}>{action}</span>
-          <span className={`risk-badge ${riskClass}`}>
-            {riskLevel === 'LOW' ? '🟢' : riskLevel === 'HIGH' ? '🔴' : '🟡'} {riskLevel}
-          </span>
+          <span className={`risk-badge ${riskClass}`}>{riskLevel}</span>
         </div>
       </div>
 
@@ -86,15 +81,13 @@ export default function DailyPick({ data, onAnalyzeStock, className = '' }) {
 
       {pick.mind_changer && (
         <div className="mind-changer">
-          <span>🔄</span>
           <span><strong>Would flip this:</strong> {pick.mind_changer}</span>
         </div>
       )}
 
       <div className="pick-horizon">
-        <span>⏱️</span>
-        Time Horizon: <strong>{pick.time_horizon}</strong>
-        <span style={{ marginLeft: '16px' }}>📊 Position:</span>
+        Time horizon: <strong>{pick.time_horizon}</strong>
+        <span style={{ marginLeft: '16px' }}>Position: </span>
         <strong>{pick.position_sizing || '5-10%'}</strong>
       </div>
 
@@ -157,7 +150,7 @@ export default function DailyPick({ data, onAnalyzeStock, className = '' }) {
           <ul className="risk-list">
             {pick.key_risks.map((r, i) => (
               <li key={i} className="risk-item">
-                <span className="risk-icon">⚠️</span>
+                <span className="risk-icon">•</span>
                 <span>{r}</span>
               </li>
             ))}

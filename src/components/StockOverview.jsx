@@ -18,7 +18,7 @@ export default function StockOverview({ quote, marketRegime = null, synthetic = 
     <div className={`card stock-overview fade-in ${className}`}>
       {synthetic && (
         <div className="synthetic-warning">
-          ⚠️ Using estimated data — Yahoo Finance rate-limited. Values may not reflect real market prices.
+          Using estimated data — Yahoo Finance rate-limited. Values may not reflect real market prices.
         </div>
       )}
       <div className="card-header">
