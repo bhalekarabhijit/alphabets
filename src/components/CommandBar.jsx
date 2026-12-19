@@ -61,9 +61,9 @@ export default function CommandBar({ apiBase, onAnalyze, className = '' }) {
           {(answer.tickers || []).length > 0 && (
             <div className="holding-chips" style={{ marginTop: '8px', marginBottom: 0 }}>
               {answer.tickers.slice(0, 6).map(t => (
-                <span key={t} className="holding-chip" onClick={() => onAnalyze(t)}>
+                <button type="button" key={t} className="holding-chip chip-btn" onClick={() => onAnalyze(t)}>
                   {t} →
-                </span>
+                </button>
               ))}
             </div>
           )}

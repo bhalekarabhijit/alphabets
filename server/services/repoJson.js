@@ -14,7 +14,7 @@ const REVALIDATE_MS = 5 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15000;
 
 const fileCache = new Map(); // abs path -> { mtime, data }
-const mem = new Map();       // relPath -> { doc, fetchedAt }
+const mem = new Map();       // relPath -> { doc, fetchedAt, etag }
 
 function absPath(relPath) {
   return join(__dirname, '..', '..', relPath);
@@ -33,27 +33,39 @@ function loadDisk(abs) {
   }
 }
 
-async function fetchRemote(relPath) {
+async function fetchRemote(relPath, etag = null) {
   try {
+    const headers = { 'User-Agent': 'Alphabets/1.0' };
+    if (etag) headers['If-None-Match'] = etag;
     const res = await fetch(`https://raw.githubusercontent.com/${GH_REPO}/main/${relPath}`, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: { 'User-Agent': 'Alphabets/1.0' },
+      headers,
     });
+    if (res.status === 304) return { notModified: true, etag: res.headers.get('etag') || etag };
     if (!res.ok) return null;
-    return await res.json();
+    const data = await res.json();
+    return { data, etag: res.headers.get('etag') || null };
   } catch {
     return null;
   }
 }
 
 async function revalidateRepoJson(relPath, abs, currentDoc) {
-  const remote = await fetchRemote(relPath);
-  if (remote && JSON.stringify(remote) !== JSON.stringify(currentDoc)) {
+  const prevEtag = mem.get(relPath)?.etag || null;
+  const res = await fetchRemote(relPath, prevEtag);
+  if (!res) return currentDoc;
+  if (res.notModified) {
+    mem.set(relPath, { doc: currentDoc, fetchedAt: Date.now(), etag: res.etag });
+    return currentDoc;
+  }
+  const remote = res.data;
+  if (remote) {
     try {
+      mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, JSON.stringify(remote, null, 2));
       fileCache.delete(abs);
     } catch { /* ephemeral/read-only FS: ignore */ }
-    mem.set(relPath, { doc: remote, fetchedAt: Date.now() });
+    mem.set(relPath, { doc: remote, fetchedAt: Date.now(), etag: res.etag });
     return remote;
   }
   return currentDoc;

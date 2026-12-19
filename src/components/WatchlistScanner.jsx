@@ -1,6 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import TickerAutocomplete from './TickerAutocomplete';
+import { formatINR, downloadCsv } from '../utils/format';
 
 const DEFAULT_WATCHLIST = ['RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'ICICIBANK.NS'];
+const SCAN_LS_KEY = 'alphabets_watchlist_scan';
 
 export default function WatchlistScanner({ onSelectTicker, apiBase }) {
   const [watchlist, setWatchlist] = useState(() => {
@@ -11,57 +14,39 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
       return DEFAULT_WATCHLIST;
     }
   });
-  const [newTicker, setNewTicker] = useState('');
-  const [suggestions, setSuggestions] = useState([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [scanResults, setScanResults] = useState([]);
+  const [scanResults, setScanResults] = useState(() => {
+    try {
+      const saved = localStorage.getItem(SCAN_LS_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [scanning, setScanning] = useState(false);
-  const debounceRef = useRef(null);
+  const [scanError, setScanError] = useState(null);
 
   useEffect(() => {
     try { localStorage.setItem('alphabets_watchlist', JSON.stringify(watchlist)); } catch { /* ignore */ }
   }, [watchlist]);
 
-  const handleInputChange = (val) => {
-    setNewTicker(val);
-    clearTimeout(debounceRef.current);
-    const q = val.trim();
-    if (!q) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-    debounceRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch(`${apiBase}/search?q=${encodeURIComponent(q)}&fast=1`);
-        const j = await res.json();
-        if (j.success) {
-          setSuggestions(j.data.slice(0, 6));
-          setShowSuggestions(true);
-        }
-      } catch { /* ignore */ }
-    }, 30);
-  };
+  useEffect(() => {
+    try { localStorage.setItem(SCAN_LS_KEY, JSON.stringify(scanResults)); } catch { /* ignore */ }
+  }, [scanResults]);
 
-  const addTicker = (sym) => {
-    const raw = (sym ?? newTicker).trim().toUpperCase();
-    if (!raw) return;
-    const ticker = raw.includes('.') || raw.startsWith('^') ? raw : `${raw}.NS`;
+  const addTicker = (ticker) => {
     if (!watchlist.includes(ticker)) {
-      setWatchlist([...watchlist, ticker]);
+      setWatchlist(prev => [...prev, ticker]);
     }
-    setNewTicker('');
-    setSuggestions([]);
-    setShowSuggestions(false);
   };
 
   const removeTicker = (ticker) => {
-    setWatchlist(watchlist.filter(t => t !== ticker));
-    setScanResults(scanResults.filter(r => r.ticker !== ticker));
+    setWatchlist(prev => prev.filter(t => t !== ticker));
+    setScanResults(prev => prev.filter(r => r.ticker !== ticker));
   };
 
   const scanWatchlist = async () => {
     setScanning(true);
+    setScanError(null);
     try {
       const response = await fetch(`${apiBase}/watchlist/scan`, {
         method: 'POST',
@@ -69,65 +54,48 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
         body: JSON.stringify({ tickers: watchlist }),
       });
       const result = await response.json();
-      if (result.success) {
-        setScanResults(result.data);
-      }
+      if (!result.success) throw new Error(result.error || 'Watchlist scan failed');
+      setScanResults(result.data || []);
     } catch (err) {
-      console.error('Scan failed:', err);
+      setScanError(err.message || 'Scan failed');
     } finally {
       setScanning(false);
     }
   };
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') addTicker();
+  const exportCsv = () => {
+    const rows = watchlist.map(ticker => {
+      const r = scanResults.find(x => x.ticker === ticker);
+      return [ticker, r?.price ?? '', r?.change ?? '', r?.emaSignal ?? '', r?.signal ?? '', r?.rsi ?? ''];
+    });
+    downloadCsv('alphabets-watchlist.csv', ['Ticker', 'Price', 'ChangePct', 'EMASignal', 'Signal', 'RSI'], rows);
   };
 
   return (
     <div className="card fade-in">
       <div className="card-header">
         <div className="card-title">Watchlist Scanner</div>
-        <span className="card-meta">{watchlist.length} stocks</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span className="card-meta">{watchlist.length} stocks</span>
+          {watchlist.length > 0 && (
+            <button type="button" className="period-tab compact" onClick={exportCsv} title="Export watchlist CSV">
+              CSV
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="watchlist-input-row autocomplete-wrap">
-        <input
-          id="watchlist-ticker-input"
-          className="input-pill"
-          type="text"
-          placeholder="Add stock or name (e.g. ETERNAL)"
-          value={newTicker}
-          onChange={(e) => handleInputChange(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
-          maxLength={24}
-          autoComplete="off"
-        />
-        <button
-          id="watchlist-add-button"
-          className="btn-secondary"
-          onClick={() => addTicker()}
-        >
-          + Add
-        </button>
-        {showSuggestions && suggestions.length > 0 && (
-          <div className="search-suggestions">
-            {suggestions.map((s) => (
-              <div
-                key={s.symbol}
-                className="search-suggestion-item"
-                onClick={() => addTicker(s.symbol)}
-              >
-                <div>
-                  <span className="suggestion-symbol">{s.symbol}</span>
-                  <span className="suggestion-name">{s.name}</span>
-                </div>
-                <span className="suggestion-exchange">{s.exchange}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <TickerAutocomplete
+        id="watchlist-ticker-input"
+        buttonId="watchlist-add-button"
+        buttonClassName="btn-secondary"
+        apiBase={apiBase}
+        onSelect={addTicker}
+        placeholder="Add stock or name (e.g. ETERNAL)"
+        buttonLabel="+ Add"
+      />
+
+      {scanError && <div className="refresh-status error" style={{ marginBottom: '8px' }}>{scanError}</div>}
 
       <table className="data-table">
         <thead>
@@ -146,16 +114,15 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
             return (
               <tr key={ticker}>
                 <td>
-                  <span
-                    className="ticker-link"
+                  <button
+                    type="button"
+                    className="ticker-link-btn"
                     onClick={() => onSelectTicker(ticker)}
                   >
                     {ticker}
-                  </span>
+                  </button>
                 </td>
-                <td className="mono">
-                  {result?.price ? `₹${result.price.toFixed(2)}` : '—'}
-                </td>
+                <td className="mono">{result?.price ? formatINR(result.price) : '—'}</td>
                 <td>
                   {result?.change != null ? (
                     <span className={result.change >= 0 ? 'positive' : 'negative'}>
@@ -179,9 +146,11 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
                 </td>
                 <td>
                   <button
+                    type="button"
                     className="btn-icon"
                     onClick={() => removeTicker(ticker)}
                     title="Remove"
+                    aria-label={`Remove ${ticker}`}
                   >
                     ✕
                   </button>
@@ -194,6 +163,7 @@ export default function WatchlistScanner({ onSelectTicker, apiBase }) {
 
       <button
         id="scan-watchlist-button"
+        type="button"
         className="btn-primary"
         onClick={scanWatchlist}
         disabled={scanning || watchlist.length === 0}

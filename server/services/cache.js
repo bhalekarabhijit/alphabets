@@ -7,6 +7,18 @@ const staleStore = new Map(); // key -> { value, storedAt } (last known real dat
 const inflight = new Map();   // key -> Promise (dedups concurrent callers)
 
 const STALE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 2000;
+
+// Periodic sweep so expired entries don't sit around in long-running servers.
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of store) {
+    if (now > v.expiresAt) store.delete(k);
+  }
+  for (const [k, v] of staleStore) {
+    if (now - v.storedAt > STALE_MAX_AGE_MS) staleStore.delete(k);
+  }
+}, 5 * 60 * 1000).unref?.();
 
 /**
  * Returns true during NSE/BSE equity trading window (Mon-Fri 09:00-15:45 IST)
@@ -35,6 +47,9 @@ export function cacheGet(key) {
     store.delete(key);
     return undefined;
   }
+  // LRU touch: move hot key to the back so active tickers aren't evicted.
+  store.delete(key);
+  store.set(key, entry);
   return entry.value;
 }
 
@@ -51,13 +66,15 @@ export function cacheGetStale(key) {
 
 export function cacheSet(key, value, ttlMs) {
   const now = Date.now();
+  if (store.has(key)) store.delete(key);
   store.set(key, { value, expiresAt: now + ttlMs });
-  if (store.size > 2000) {
+  if (store.size > MAX_CACHE_ENTRIES) {
     store.delete(store.keys().next().value);
   }
   if (!value?._synthetic && value?.source !== 'synthetic' && !value?._stale) {
+    if (staleStore.has(key)) staleStore.delete(key);
     staleStore.set(key, { value, storedAt: now });
-    if (staleStore.size > 2000) {
+    if (staleStore.size > MAX_CACHE_ENTRIES) {
       staleStore.delete(staleStore.keys().next().value);
     }
   }

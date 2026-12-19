@@ -8,8 +8,11 @@
 //   edge > ~1.15 -> movement looks cheap | < ~0.85 -> movement looks expensive
 //
 // Expected move comes from TWO independent estimators:
-//   1. TimesFM p10–p90 band (80% interval ~= 2.56σ), scaled sqrt() to expiry.
-//   2. ATR(14) daily range, scaled sqrt() to expiry.
+//   1. TimesFM p10–p90 band (scaled by empirical calibration factor toward true 80% coverage,
+//      ~= 2.56σ), scaled sqrt(tradingDTE / 20) to expiry.
+//   2. 20-day realized log-return volatility, scaled sqrt(tradingDTE) to expiry.
+// Using trading days (not calendar days) avoids the ~20% sqrt(365/252) inflation bias.
+// When both estimators are present we take their conservative average (not Math.max).
 // Neither knows direction — perfect for a direction-agnostic straddle screen.
 // Educational screener, not advice. Long straddles win ~1/3 of the time.
 
@@ -20,6 +23,36 @@ import { cached } from './cache.js';
 import { loadRepoJson } from './repoJson.js';
 
 const SCREEN_TTL_MS = 10 * 60 * 1000;
+const JUMP_OUTLIER_DAILY_PCT = 15; // Flag corporate-action / demerger jumps (>15% single-day move)
+
+async function getBandCalibrationScale() {
+  try {
+    const cal = await loadRepoJson('forecast/calibration.json');
+    if (cal?.recommended_band_scale && Number.isFinite(cal.recommended_band_scale)) {
+      return Math.max(0.8, Math.min(2.0, cal.recommended_band_scale));
+    }
+    const vals = Object.values(cal?.results || {});
+    if (vals.length >= 3) {
+      const avgCov = vals.reduce((a, v) => a + (v.coverage_pct ?? 80), 0) / vals.length;
+      if (avgCov > 10 && avgCov < 78) {
+        // Under-dispersed bands -> scale up conservatively (capped at 1.6x).
+        return Math.min(1.6, Math.max(1.0, Math.round((80 / avgCov) * 100) / 100));
+      }
+    }
+  } catch { /* default unscaled */ }
+  return 1.0;
+}
+
+export function computeStraddleEdge({ tfmMove, rvMove, impliedSigma }) {
+  const edgeTfm = tfmMove != null && impliedSigma > 0 ? tfmMove / impliedSigma : null;
+  const edgeRv = rvMove != null && impliedSigma > 0 ? rvMove / impliedSigma : null;
+  const edges = [edgeTfm, edgeRv].filter(e => e != null && isFinite(e));
+  if (!edges.length) return { edge: null, edgeTfm, edgeRv, edgeMax: null };
+  // Conservative average instead of Math.max() avoids cherry-picking the higher estimator.
+  const edge = edges.reduce((a, b) => a + b, 0) / edges.length;
+  const edgeMax = Math.max(...edges);
+  return { edge, edgeTfm, edgeRv, edgeMax };
+}
 
 // NIFTY + liquid F&O names. Each chain fetch is tried best-effort;
 // whatever succeeds (up to cap) makes the screen.
@@ -66,7 +99,7 @@ async function runScreen() {
   return {
     generated_at: new Date().toISOString(),
     rows,
-    method: 'ATM straddle cost vs TimesFM band + realized-vol expected move, sqrt-time-scaled to expiry',
+    method: 'ATM straddle cost vs calibrated TimesFM band + 20D realized vol, sqrt(tradingDTE)-scaled, blended mean (no max cherry-pick)',
   };
 }
 
@@ -83,53 +116,58 @@ async function analyzeUnderlying(sym) {
   const impliedSigma = breakevenPct / 0.8; // ATM straddle ~= 0.8 x 1-sigma move
   const iv = [atm.ceIv, atm.peIv].filter(v => v != null);
   const atmIv = iv.length ? iv.reduce((a, b) => a + b, 0) / iv.length : null;
-  const dte = Math.max(chain.dteDays, 1);
+  // Use trading days (not calendar days) to match 20-trading-day model & daily return σ.
+  const tradingDte = Math.max(
+    chain.tradingDteDays != null ? chain.tradingDteDays : Math.round((chain.dteDays || 0) * (252 / 365)),
+    1
+  );
+  const bandScale = await getBandCalibrationScale();
 
-  // Estimator 1: TimesFM band (20d horizon -> scale to expiry).
-  let edgeTfm = null, tfmMove = null;
+  // Estimator 1: TimesFM band (20 trading-day horizon -> scale sqrt(tradingDte/20)).
+  let tfmMove = null;
   try {
     const fc = await getForecast(yahooTicker(sym));
     if (fc && fc.p10?.length && fc.p90?.length && fc.last_close) {
-      const band20 = ((fc.p90[fc.p90.length - 1] - fc.p10[fc.p10.length - 1]) / fc.last_close) * 100;
-      const sigmaExp = (band20 / 2.56) * Math.sqrt(dte / 20);
-      tfmMove = sigmaExp;
-      if (impliedSigma > 0) edgeTfm = sigmaExp / impliedSigma;
+      const rawBand20 = ((fc.p90[fc.p90.length - 1] - fc.p10[fc.p10.length - 1]) / fc.last_close) * 100;
+      const calibratedBand20 = rawBand20 * bandScale;
+      tfmMove = (calibratedBand20 / 2.56) * Math.sqrt(tradingDte / 20);
     }
-  } catch { /* no forecast -> ATR only */ }
+  } catch { /* no forecast -> realized vol only */ }
 
-  // Estimator 2: realized volatility — stdev of daily log returns,
-  // scaled sqrt() to expiry. (ATR overstates close-to-close sigma because
-  // it measures intraday high-low ranges, so we use returns directly.)
-  let edgeRv = null, rvMove = null;
+  // Estimator 2: realized volatility — stdev of last 20 daily log returns,
+  // scaled sqrt(tradingDte). Flag single-day jumps (>15%) indicative of demergers/splits.
+  let rvMove = null;
+  let volOutlier = false;
   try {
     const hist = await getHistoricalData(yahooTicker(sym), '1d');
     const closes = (hist || []).map(b => b.close).filter(Number.isFinite);
     if (closes.length > 22) {
       const rets = [];
       for (let i = Math.max(1, closes.length - 21); i < closes.length; i++) {
-        rets.push(Math.log(closes[i] / closes[i - 1]));
+        const r = Math.log(closes[i] / closes[i - 1]);
+        if (Math.abs(Math.exp(r) - 1) * 100 > JUMP_OUTLIER_DAILY_PCT) volOutlier = true;
+        rets.push(r);
       }
       const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
       const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1);
       const dailySigma = Math.sqrt(variance);
       if (dailySigma > 0) {
-        rvMove = dailySigma * Math.sqrt(dte) * 100;
-        if (impliedSigma > 0) edgeRv = rvMove / impliedSigma;
+        rvMove = dailySigma * Math.sqrt(tradingDte) * 100;
       }
     }
   } catch { /* history failed */ }
 
-  const edges = [edgeTfm, edgeRv].filter(e => e != null && isFinite(e));
-  if (!edges.length) return null;
-  const edge = Math.max(...edges);
+  const { edge, edgeTfm, edgeRv, edgeMax } = computeStraddleEdge({ tfmMove, rvMove, impliedSigma });
+  if (edge == null) return null;
 
-  const verdict = edge >= 1.15 ? 'EDGE' : edge >= 0.85 ? 'FAIR' : 'RICH';
+  const verdict = volOutlier ? 'JUMP' : edge >= 1.15 ? 'EDGE' : edge >= 0.85 ? 'FAIR' : 'RICH';
 
   return {
     underlying: sym,
     spot: round2(spot),
     expiry: chain.expiry,
     dteDays: chain.dteDays,
+    tradingDteDays: tradingDte,
     atmStrike: chain.atmStrike,
     callPrice: round2(atm.ceLtp),
     putPrice: round2(atm.peLtp),
@@ -138,9 +176,12 @@ async function analyzeUnderlying(sym) {
     atmIv: atmIv != null ? round2(atmIv) : null,
     tfmMovePct: tfmMove != null ? round2(tfmMove) : null,
     rvMovePct: rvMove != null ? round2(rvMove) : null,
+    bandScaleUsed: round2(bandScale),
     edgeTfm: edgeTfm != null ? round2(edgeTfm) : null,
     edgeRv: edgeRv != null ? round2(edgeRv) : null,
+    edgeMax: edgeMax != null ? round2(edgeMax) : null,
     edge: round2(edge),
+    volOutlier,
     verdict,
   };
 }

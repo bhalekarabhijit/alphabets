@@ -82,7 +82,9 @@ export default function Straddle({ apiBase, className = '' }) {
               {rows.map(r => (
                 <tr key={r.underlying}>
                   <td><span className="ticker-link">{r.underlying}</span></td>
-                  <td className="mono">{r.expiry?.slice(5)} <span className="card-meta">({r.dteDays}d)</span></td>
+                  <td className="mono">
+                    {r.expiry?.slice(5)} <span className="card-meta">({r.tradingDteDays != null ? `${r.tradingDteDays}td` : `${r.dteDays}d`})</span>
+                  </td>
                   <td className="mono">{r.atmStrike?.toLocaleString('en-IN')}</td>
                   <td className="mono">₹{r.straddleCost?.toFixed(2)}</td>
                   <td className="mono">±{r.breakevenPct?.toFixed(2)}%</td>
@@ -93,7 +95,7 @@ export default function Straddle({ apiBase, className = '' }) {
                     {r.edge?.toFixed(2)}×
                   </td>
                   <td>
-                    <span className={`signal-badge ${r.verdict === 'EDGE' ? 'buy' : r.verdict === 'RICH' ? 'sell' : 'neutral'}`}>
+                    <span className={`signal-badge ${r.verdict === 'EDGE' ? 'buy' : (r.verdict === 'RICH' || r.verdict === 'JUMP') ? 'sell' : 'neutral'}`}>
                       {r.verdict}
                     </span>
                   </td>
@@ -111,9 +113,10 @@ export default function Straddle({ apiBase, className = '' }) {
       )}
 
       <div className="forecast-note" style={{ marginTop: '16px' }}>
-        Model σ = TimesFM 20-day band ÷ 2.56, time-scaled to expiry. Real σ = 20-day
-        realized volatility, time-scaled. Market σ = breakeven ÷ 0.8. Educational
-        screener — options lose money fast; this is not financial advice.
+        Model σ = empirically calibrated TimesFM 20-day band ÷ 2.56, √(trading DTE/20)-scaled.
+        Real σ = 20-day realized log-return volatility, √(trading DTE)-scaled. Edge blends available
+        estimators conservatively (no max cherry-picking). <code>JUMP</code> flags &gt;15% single-day
+        moves (demergers/splits). Educational screener — not financial advice.
       </div>
 
       <PaperTrackRecord paper={paper} />
@@ -124,29 +127,38 @@ export default function Straddle({ apiBase, className = '' }) {
 function PaperTrackRecord({ paper }) {
   if (!paper) return null;
   const s = paper.stats || {};
+  const clean = s.cleanStats || null;
   const open = paper.open || [];
   const closed = (paper.closed || []).slice(-5).reverse();
 
   return (
     <div className="paper-panel">
       <div className="section-subtitle">Paper track record 🤖</div>
+      {s.legacyPrematureExits > 0 && (
+        <div className="validation-note" style={{ marginBottom: '12px' }}>
+          Audit note: <strong>{s.legacyPrematureExits}</strong> historical trades exited early on missing chain data before expiry (bug now fixed in <code>track.mjs</code>). Clean stats below exclude them and deduct est. {s.estCostPct ?? 1.5}% round-trip costs.
+        </div>
+      )}
       <div className="paper-stats">
         <div className="paper-stat">
           <div className="meta-label">Open</div>
           <div className="mono">{s.openCount ?? open.length}</div>
         </div>
         <div className="paper-stat">
-          <div className="meta-label">Closed</div>
-          <div className="mono">{s.closedCount ?? 0}</div>
+          <div className="meta-label">Clean Closed</div>
+          <div className="mono">
+            {clean ? clean.closedCount : (s.closedCount ?? 0)}
+            {s.legacyPrematureExits > 0 && <span className="card-meta"> / {s.closedCount}</span>}
+          </div>
         </div>
         <div className="paper-stat">
-          <div className="meta-label">Win rate</div>
-          <div className="mono">{s.winRate != null ? `${s.winRate}%` : '—'}</div>
+          <div className="meta-label">Clean Win Rate</div>
+          <div className="mono">{(clean?.winRate ?? s.winRate) != null ? `${clean?.winRate ?? s.winRate}%` : '—'}</div>
         </div>
         <div className="paper-stat">
-          <div className="meta-label">Avg P&L</div>
-          <div className={`mono ${s.avgPnlPct > 0 ? 'positive' : s.avgPnlPct < 0 ? 'negative' : ''}`}>
-            {s.avgPnlPct != null ? `${s.avgPnlPct > 0 ? '+' : ''}${s.avgPnlPct}%` : '—'}
+          <div className="meta-label">Avg Net P&amp;L</div>
+          <div className={`mono ${(clean?.avgNetPnlPct ?? s.avgPnlPct) > 0 ? 'positive' : (clean?.avgNetPnlPct ?? s.avgPnlPct) < 0 ? 'negative' : ''}`}>
+            {(clean?.avgNetPnlPct ?? s.avgPnlPct) != null ? `${(clean?.avgNetPnlPct ?? s.avgPnlPct) > 0 ? '+' : ''}${clean?.avgNetPnlPct ?? s.avgPnlPct}%` : '—'}
           </div>
         </div>
       </div>

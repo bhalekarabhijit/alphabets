@@ -10,10 +10,41 @@ import TimesFMForecast from './components/TimesFMForecast';
 import Recommendations from './components/Recommendations';
 import Straddle from './components/Straddle';
 import Portfolio from './components/Portfolio';
+import ComparePanel from './components/ComparePanel';
+import ErrorBoundary from './components/ErrorBoundary';
 import CommandBar from './components/CommandBar';
 import NewListings from './components/NewListings';
 import DailyPick from './components/DailyPick';
 import './index.css';
+
+const VALID_VIEWS = new Set(['analyze', 'recommendations', 'straddle', 'compare', 'portfolio']);
+
+function readUrlParams() {
+  try {
+    const p = new URLSearchParams(window.location.search);
+    const v = p.get('view');
+    const t = p.get('ticker');
+    return {
+      view: v && VALID_VIEWS.has(v) ? v : 'analyze',
+      ticker: t ? t.trim().toUpperCase() : '',
+    };
+  } catch {
+    return { view: 'analyze', ticker: '' };
+  }
+}
+
+function syncUrl(view, ticker) {
+  try {
+    const p = new URLSearchParams();
+    if (view && view !== 'analyze') p.set('view', view);
+    if (view === 'analyze' && ticker) p.set('ticker', ticker);
+    const qs = p.toString();
+    const next = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (next !== `${window.location.pathname}${window.location.search}`) {
+      window.history.replaceState(null, '', next);
+    }
+  } catch { /* ignore */ }
+}
 
 const API_BASE = (
   import.meta.env.VITE_API_BASE ||
@@ -37,12 +68,14 @@ function App() {
   const [analysisData, setAnalysisData] = useState(null);
   const [dailyPickData, setDailyPickData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [coldStartHint, setColdStartHint] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState(null);
   const [error, setError] = useState(null);
-  const [currentTicker, setCurrentTicker] = useState('');
-  const [view, setView] = useState('analyze');
+  const [currentTicker, setCurrentTicker] = useState(() => readUrlParams().ticker);
+  const [view, setView] = useState(() => readUrlParams().view);
   const analysisReqRef = useRef(0);
+  const initialLoadedRef = useRef(false);
   const [darkMode, setDarkMode] = useState(() => {
     try {
       return localStorage.getItem('alphabets_dark') === 'true';
@@ -73,29 +106,41 @@ function App() {
   const analyzeStock = useCallback(async (ticker) => {
     const reqId = ++analysisReqRef.current;
     setLoading(true);
+    setColdStartHint(false);
     setAiLoading(false);
     setAiError(null);
     setError(null);
     setCurrentTicker(ticker);
     setDailyPickData(null);
+    setView('analyze');
+    syncUrl('analyze', ticker);
+
+    const slowTimer = setTimeout(() => {
+      if (reqId === analysisReqRef.current) setColdStartHint(true);
+    }, 2800);
 
     try {
       // Stage 1: Fetch market data + technicals + TimesFM + news immediately
       const response = await fetch(`${API_BASE}/market/${encodeURIComponent(ticker)}`);
       const result = await response.json();
+      clearTimeout(slowTimer);
+      setColdStartHint(false);
       if (reqId !== analysisReqRef.current) return;
 
       if (!result.success) {
         throw new Error(result.error || 'Analysis failed');
       }
 
+      const canonical = result.data?.quote?.symbol || ticker.toUpperCase();
+      setCurrentTicker(canonical);
+      syncUrl('analyze', canonical);
       setAnalysisData({ ...result.data, aiAnalysis: null, synthetic: result.synthetic });
       setLoading(false);
       setAiLoading(true);
 
       // Stage 2: Fetch AI investment thesis asynchronously without blocking the dashboard
       try {
-        const aiRes = await fetch(`${API_BASE}/analyze/${encodeURIComponent(ticker)}/ai`);
+        const aiRes = await fetch(`${API_BASE}/analyze/${encodeURIComponent(canonical)}/ai`);
         const aiResult = await aiRes.json();
         if (reqId !== analysisReqRef.current) return;
         if (!aiResult.success) {
@@ -113,6 +158,8 @@ function App() {
         }
       }
     } catch (err) {
+      clearTimeout(slowTimer);
+      setColdStartHint(false);
       if (reqId === analysisReqRef.current) {
         setError(err.message);
         setAnalysisData(null);
@@ -120,6 +167,40 @@ function App() {
         setAiLoading(false);
       }
     }
+  }, []);
+
+  // Keep URL in sync when switching views.
+  useEffect(() => {
+    syncUrl(view, analysisData ? currentTicker : '');
+  }, [view, currentTicker, analysisData]);
+
+  // Auto-load ?ticker=... from deep link once on mount.
+  useEffect(() => {
+    if (initialLoadedRef.current) return;
+    initialLoadedRef.current = true;
+    const { view: initView, ticker: initTicker } = readUrlParams();
+    if (initView === 'analyze' && initTicker) {
+      analyzeStock(initTicker);
+    }
+  }, [analyzeStock]);
+
+  // Global keyboard shortcut: Cmd/Ctrl+K or '/' focuses the stock search input.
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = document.activeElement?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setView('analyze');
+        setTimeout(() => document.getElementById('stock-search-input')?.focus(), 0);
+      } else if (!inInput && e.key === '/') {
+        e.preventDefault();
+        setView('analyze');
+        setTimeout(() => document.getElementById('stock-search-input')?.focus(), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   }, []);
 
   const fetchDailyPick = useCallback(async () => {
@@ -150,6 +231,7 @@ function App() {
   }, [dailyPickData, analyzeStock]);
 
   return (
+    <ErrorBoundary>
     <div className="app">
       {/* Top Navigation */}
       <header className="header">
@@ -190,6 +272,12 @@ function App() {
               Straddle
             </button>
             <button
+              className={`nav-tab ${view === 'compare' ? 'active' : ''}`}
+              onClick={() => setView('compare')}
+            >
+              Compare
+            </button>
+            <button
               className={`nav-tab ${view === 'portfolio' ? 'active' : ''}`}
               onClick={() => setView('portfolio')}
             >
@@ -224,6 +312,13 @@ function App() {
       {view === 'straddle' && (
         <div className="content-container">
           <Straddle apiBase={API_BASE} />
+        </div>
+      )}
+
+      {/* Compare Page */}
+      {view === 'compare' && (
+        <div className="content-container">
+          <ComparePanel apiBase={API_BASE} onAnalyze={analyzeStock} />
         </div>
       )}
 
@@ -276,6 +371,11 @@ function App() {
               ? 'Fetching fundamentals, computing technicals (EMA 5/13/26, RSI, MACD), running AI analysis'
               : 'Scanning Nifty 50 stocks, analyzing fundamentals, technicals, news sentiment'}
           </div>
+          {coldStartHint && (
+            <div className="cold-start-banner">
+              Backend is waking up from sleep (Render free tier can take ~20–40s on first call)…
+            </div>
+          )}
         </div>
       )}
 
@@ -367,7 +467,11 @@ function App() {
             </div>
 
             <div className="dashboard-full">
-              <TimesFMForecast ticker={currentTicker} apiBase={API_BASE} />
+              <TimesFMForecast
+                ticker={currentTicker}
+                apiBase={API_BASE}
+                initialForecast={analysisData.timesfm ?? null}
+              />
             </div>
           </div>
         </div>
@@ -381,6 +485,7 @@ function App() {
         Always do your own research and consult a qualified financial advisor before making investment decisions.
       </div>
     </div>
+    </ErrorBoundary>
   );
 }
 

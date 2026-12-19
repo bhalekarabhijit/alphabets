@@ -14,7 +14,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const yf = new YahooFinance();
+const yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
 
 // Long-running processes accumulate stale Yahoo cookies/crumbs (known
 // yahoo-finance2 issue #741). Refresh the jar every 10 min to stay healthy.
@@ -652,12 +652,18 @@ async function fetchFundamentalsWithFallback(ticker) {
 
   // Enrich partial Yahoo fundamentals (e.g. missing P/B, bookValue, sector, marketCap)
   // or recover completely via Downstox free API.
-  const needDownstox = !yahooFund || yahooFund.priceToBook == null || yahooFund.trailingPE == null || yahooFund.marketCap == null;
-  const ds = needDownstox ? await getDownstoxFundamentals(ticker) : null;
+  // Check Yahoo quote cache (qFund) FIRST so we don't fire a redundant Downstox
+  // HTTP request on every stock just because quoteSummary omits marketCap.
   const qFund = cacheGet(`qfund:${ticker}`) || null;
+  const baseFund = yahooFund ? mergeFundamentals(yahooFund, qFund) : qFund;
+  const needDownstox = !baseFund
+    || baseFund.priceToBook == null
+    || baseFund.trailingPE == null
+    || baseFund.marketCap == null;
+  const ds = needDownstox ? await getDownstoxFundamentals(ticker) : null;
 
   if (yahooFund) {
-    return mergeFundamentals(mergeFundamentals(yahooFund, qFund), ds);
+    return mergeFundamentals(baseFund, ds);
   }
   if (ds) {
     console.log(`  ↪ ${ticker} fundamentals via Downstox fallback`);

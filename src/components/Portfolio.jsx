@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import TickerAutocomplete from './TickerAutocomplete';
 
 const LS_KEY = 'alphabets_watchlist';
 
@@ -12,47 +13,16 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
       return [];
     }
   });
-  const [input, setInput] = useState('');
-  const [suggestions, setSuggestions] = useState([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [brief, setBrief] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const debounceRef = useRef(null);
 
   useEffect(() => {
     try { localStorage.setItem(LS_KEY, JSON.stringify(holdings)); } catch { /* ignore */ }
   }, [holdings]);
 
-  const handleInputChange = (val) => {
-    setInput(val);
-    clearTimeout(debounceRef.current);
-    const q = val.trim();
-    if (!q) {
-      setSuggestions([]);
-      setShowSuggestions(false);
-      return;
-    }
-    debounceRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch(`${apiBase}/search?q=${encodeURIComponent(q)}&fast=1`);
-        const j = await res.json();
-        if (j.success) {
-          setSuggestions(j.data.slice(0, 6));
-          setShowSuggestions(true);
-        }
-      } catch { /* ignore */ }
-    }, 30);
-  };
-
-  const add = (sym) => {
-    const raw = (sym ?? input).trim().toUpperCase();
-    if (!raw) return;
-    const t = raw.includes('.') || raw.startsWith('^') ? raw : `${raw}.NS`;
-    if (!holdings.includes(t)) setHoldings([...holdings, t]);
-    setInput('');
-    setSuggestions([]);
-    setShowSuggestions(false);
+  const add = (t) => {
+    if (!holdings.includes(t)) setHoldings(prev => [...prev, t]);
   };
 
   const getBrief = async () => {
@@ -81,47 +51,27 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
         <span className="card-meta">{holdings.length} holding{holdings.length === 1 ? '' : 's'}</span>
       </div>
 
-      <div className="watchlist-input-row autocomplete-wrap">
-        <input
-          className="input-pill"
-          type="text"
-          placeholder="Add holding (e.g. RELIANCE or ETERNAL)"
-          value={input}
-          onChange={(e) => handleInputChange(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') add(); }}
-          onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
-          maxLength={24}
-          autoComplete="off"
-        />
-        <button className="btn-secondary btn-sm" onClick={() => add()}>+ Add</button>
-        {showSuggestions && suggestions.length > 0 && (
-          <div className="search-suggestions">
-            {suggestions.map((s) => (
-              <div
-                key={s.symbol}
-                className="search-suggestion-item"
-                onClick={() => add(s.symbol)}
-              >
-                <div>
-                  <span className="suggestion-symbol">{s.symbol}</span>
-                  <span className="suggestion-name">{s.name}</span>
-                </div>
-                <span className="suggestion-exchange">{s.exchange}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      <TickerAutocomplete
+        id="portfolio-ticker-input"
+        apiBase={apiBase}
+        onSelect={add}
+        placeholder="Add holding (e.g. RELIANCE or ETERNAL)"
+        buttonLabel="+ Add"
+      />
 
       {holdings.length > 0 && (
         <div className="holding-chips">
           {holdings.map(h => (
-            <span key={h} className="holding-chip" onClick={() => onAnalyze(h)} title="Analyze">
-              {h}
+            <span key={h} className="holding-chip">
+              <button type="button" className="ticker-link-btn" onClick={() => onAnalyze(h)} title="Analyze">
+                {h}
+              </button>
               <button
+                type="button"
                 className="btn-icon"
                 title="Remove"
-                onClick={(e) => { e.stopPropagation(); setHoldings(holdings.filter(x => x !== h)); }}
+                aria-label={`Remove ${h}`}
+                onClick={() => setHoldings(prev => prev.filter(x => x !== h))}
               >✕</button>
             </span>
           ))}
@@ -129,6 +79,7 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
       )}
 
       <button
+        type="button"
         className="btn-primary"
         onClick={getBrief}
         disabled={loading || holdings.length === 0}
@@ -144,14 +95,19 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
           <p className="pick-thesis">{brief.brief?.summary}</p>
 
           {(brief.brief?.per_ticker || []).map(pt => (
-            <div key={pt.ticker} className="pick-row" onClick={() => onAnalyze(pt.ticker)}>
+            <button
+              type="button"
+              key={pt.ticker}
+              className="pick-row pick-row-btn"
+              onClick={() => onAnalyze(pt.ticker)}
+            >
               <div className="pick-info">
                 <div className="pick-symbol">{pt.ticker}</div>
                 <div className="pick-name-sm">{pt.one_liner}</div>
               </div>
               <span className={`signal-badge ${stanceClass(pt.stance)}`}>{pt.stance}</span>
               <div className="pick-cta">→</div>
-            </div>
+            </button>
           ))}
 
           {(brief.brief?.actions?.length > 0) && (
@@ -177,7 +133,9 @@ export default function Portfolio({ apiBase, onAnalyze, className = '' }) {
           )}
 
           <div className="forecast-note" style={{ marginTop: '12px' }}>
-            Brief over {brief.items?.length || 0} holdings · {brief.asOf ? new Date(brief.asOf).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''} ·
+            Brief over {brief.items?.length || 0} holdings
+            {brief.brief?._meta?.model ? ` · ${brief.brief._meta.model}` : ''}
+            {brief.asOf ? ` · ${new Date(brief.asOf).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : ''} ·
             educational, not advice.
           </div>
         </div>

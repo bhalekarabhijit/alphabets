@@ -1,3 +1,5 @@
+import { formatINR, formatCrores, formatCompactVolume } from '../utils/format';
+
 export default function StockOverview({ quote, marketRegime = null, synthetic = false, className = '' }) {
   if (!quote) return null;
 
@@ -7,7 +9,7 @@ export default function StockOverview({ quote, marketRegime = null, synthetic = 
 
   const weekRange = quote.fiftyTwoWeekHigh - quote.fiftyTwoWeekLow;
   const weekPosition = weekRange > 0
-    ? ((quote.price - quote.fiftyTwoWeekLow) / weekRange) * 100
+    ? Math.max(0, Math.min(100, ((quote.price - quote.fiftyTwoWeekLow) / weekRange) * 100))
     : 50;
 
   const volumeRatio = quote.avgVolume > 0 ? (quote.volume / quote.avgVolume) * 100 : 0;
@@ -31,7 +33,7 @@ export default function StockOverview({ quote, marketRegime = null, synthetic = 
 
       <div className="stock-price-row">
         <span className={`stock-price ${changeClass}`}>
-          ₹{quote.price?.toFixed(2)}
+          {formatINR(quote.price)}
         </span>
         <span className={`stock-change ${changeClass}`}>
           {changeIcon} {Math.abs(quote.change)?.toFixed(2)} ({Math.abs(quote.changePercent)?.toFixed(2)}%)
@@ -41,36 +43,36 @@ export default function StockOverview({ quote, marketRegime = null, synthetic = 
       <div className="stock-meta-grid">
         <div className="meta-item">
           <div className="meta-label">Market Cap</div>
-          <div className="meta-value">{formatLargeNumber(quote.marketCap)}</div>
+          <div className="meta-value">{formatCrores(quote.marketCap)}</div>
         </div>
         <div className="meta-item">
           <div className="meta-label">Day Range</div>
           <div className="meta-value">
-            ₹{quote.low?.toFixed(2)} – ₹{quote.high?.toFixed(2)}
+            {formatINR(quote.low)} – {formatINR(quote.high)}
           </div>
         </div>
         <div className="meta-item">
           <div className="meta-label">Volume</div>
-          <div className="meta-value">{formatLargeNumber(quote.volume)}</div>
+          <div className="meta-value">{formatCompactVolume(quote.volume)}</div>
         </div>
         <div className="meta-item">
           <div className="meta-label">Open</div>
-          <div className="meta-value">₹{quote.open?.toFixed(2)}</div>
+          <div className="meta-value">{formatINR(quote.open)}</div>
         </div>
         <div className="meta-item">
           <div className="meta-label">Prev Close</div>
-          <div className="meta-value">₹{quote.prevClose?.toFixed(2)}</div>
+          <div className="meta-value">{formatINR(quote.prevClose)}</div>
         </div>
         <div className="meta-item">
           <div className="meta-label">Avg Volume</div>
-          <div className="meta-value">{formatLargeNumber(quote.avgVolume)}</div>
+          <div className="meta-value">{formatCompactVolume(quote.avgVolume)}</div>
         </div>
       </div>
 
       <div className="week52-gauge">
         <div className="gauge-labels">
-          <span className="gauge-low">₹{quote.fiftyTwoWeekLow?.toFixed(2)}</span>
-          <span className="gauge-high">₹{quote.fiftyTwoWeekHigh?.toFixed(2)}</span>
+          <span className="gauge-low">{formatINR(quote.fiftyTwoWeekLow)}</span>
+          <span className="gauge-high">{formatINR(quote.fiftyTwoWeekHigh)}</span>
         </div>
         <div className="gauge-track">
           <div className="gauge-fill"></div>
@@ -114,13 +116,4 @@ export default function StockOverview({ quote, marketRegime = null, synthetic = 
       )}
     </div>
   );
-}
-
-function formatLargeNumber(num) {
-  if (!num) return 'N/A';
-  if (num >= 1e12) return '₹' + (num / 1e12).toFixed(2) + 'T';
-  if (num >= 1e9) return '₹' + (num / 1e9).toFixed(2) + 'B';
-  if (num >= 1e6) return (num / 1e6).toFixed(2) + 'M';
-  if (num >= 1e3) return (num / 1e3).toFixed(1) + 'K';
-  return num.toLocaleString();
 }

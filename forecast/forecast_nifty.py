@@ -54,21 +54,49 @@ UNIVERSES = {
     },
 }
 
-# Fallback if niftyindices.com is unreachable (kept in sync semi-regularly).
-FALLBACK_NIFTY50 = [
-    "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS",
-    "HINDUNILVR.NS", "ITC.NS", "SBIN.NS", "BHARTIARTL.NS", "KOTAKBANK.NS",
-    "LT.NS", "AXISBANK.NS", "ASIANPAINT.NS", "MARUTI.NS", "SUNPHARMA.NS",
-    "TITAN.NS", "BAJFINANCE.NS", "HCLTECH.NS", "WIPRO.NS", "ULTRACEMCO.NS",
-    "TATASTEEL.NS", "JSWSTEEL.NS", "NTPC.NS", "POWERGRID.NS", "ONGC.NS",
-    "M&M.NS", "TATAMOTORS.NS", "ADANIPORTS.NS", "TECHM.NS", "COALINDIA.NS",
-    "ADANIENT.NS", "BPCL.NS", "DIVISLAB.NS", "DRREDDY.NS", "CIPLA.NS",
-    "GRASIM.NS", "HEROMOTOCO.NS", "EICHERMOT.NS", "BRITANNIA.NS", "NESTLEIND.NS",
-    "APOLLOHOSP.NS", "SBILIFE.NS", "BAJAJFINSV.NS", "INDUSINDBK.NS", "HDFCLIFE.NS",
-    "TATACONSUM.NS", "PIDILITIND.NS", "DABUR.NS", "SHREECEM.NS", "UPL.NS",
-]
-
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
+SHARED_DIR = os.path.join(os.path.dirname(OUT_DIR), "shared")
+
+
+def _load_fallback_nifty50() -> list[str]:
+    path = os.path.join(SHARED_DIR, "nifty50.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list) and len(data) >= 10:
+            return data
+    except Exception:
+        pass
+    return ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "TMPV.NS"]
+
+
+def _load_nse_holidays() -> set[str]:
+    path = os.path.join(SHARED_DIR, "nse-holidays.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return set(json.load(f).get("holidays", []))
+    except Exception:
+        return set()
+
+
+# Single source of truth loaded from shared/nifty50.json.
+FALLBACK_NIFTY50 = _load_fallback_nifty50()
+NSE_HOLIDAYS = _load_nse_holidays()
+
+
+def nse_future_dates(last_date: pd.Timestamp, periods: int) -> list[str]:
+    """Generate next `periods` NSE trading days skipping weekends and shared holidays."""
+    out: list[str] = []
+    cur = pd.Timestamp(last_date).tz_localize(None).normalize()
+    while len(out) < periods:
+        cur = cur + pd.Timedelta(days=1)
+        if cur.weekday() >= 5:
+            continue
+        ds = cur.strftime("%Y-%m-%d")
+        if ds in NSE_HOLIDAYS:
+            continue
+        out.append(ds)
+    return out
 
 
 def fetch_universe(universe_id: str) -> list[tuple[str, str]]:
@@ -178,9 +206,7 @@ def main() -> int:
             p50 = np.asarray(out.forecast, dtype=float)
             p90 = q[:, -1]
 
-            future_dates = pd.bdate_range(
-                start=df.index[-1], periods=HORIZON + 1)[1:]
-            dates = [d.date().isoformat() for d in future_dates]
+            dates = nse_future_dates(df.index[-1], HORIZON)
 
             target = float(p50[-1])
             exp_ret = (target / last_close - 1) * 100

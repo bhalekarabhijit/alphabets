@@ -35,8 +35,11 @@ export async function buildBrief(rawTickers) {
           quantDirection: qv.direction,
           quantMagnitude: qv.magnitudePct,
           pe: b.fundamentals?.trailingPE ?? null,
+          fScore: b.fundamentals?.fScore ?? null,
+          sector: b.fundamentals?.sector || b.quote?.sector || null,
           offLowPct: range > 0 ? ((b.quote.price - b.quote.fiftyTwoWeekLow) / range) * 100 : null,
           source: b.quote.source || 'unknown',
+          synthetic: b.quote?._synthetic === true || b.quote?.source === 'synthetic',
         };
       } catch (e) {
         return { ticker: t, error: e.message };
@@ -45,8 +48,8 @@ export async function buildBrief(rawTickers) {
     items.push(...batchItems);
   }
 
-  const analyzable = items.filter(i => !i.error);
-  if (!analyzable.length) throw new Error('No usable holdings data');
+  const analyzable = items.filter(i => !i.error && !i.synthetic);
+  if (!analyzable.length) throw new Error('No usable live holdings data');
   const brief = await portfolioBrief(analyzable);
 
   return {

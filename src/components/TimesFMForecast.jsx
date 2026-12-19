@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
+import { formatINR } from '../utils/format';
 
-// TimesFM 20-day forecast card. Fetches its own data; renders nothing
-// when no nightly forecast exists for the ticker (graceful degradation).
-export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
+// TimesFM 20-day forecast card. Prefers `initialForecast` already fetched by
+// /api/market/:ticker to avoid a duplicate HTTP round-trip; falls back to
+// fetching /api/forecast/:ticker only when omitted.
+export default function TimesFMForecast({ ticker, apiBase, initialForecast = undefined, className = '' }) {
   const [fcByTicker, setFcByTicker] = useState({});
 
   useEffect(() => {
+    if (initialForecast !== undefined) return undefined;
     let cancelled = false;
     if (!ticker) return undefined;
     fetch(`${apiBase}/forecast/${encodeURIComponent(ticker)}`)
@@ -17,9 +20,9 @@ export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [ticker, apiBase]);
+  }, [ticker, apiBase, initialForecast]);
 
-  const fc = ticker ? fcByTicker[ticker] : null;
+  const fc = initialForecast !== undefined ? initialForecast : (ticker ? fcByTicker[ticker] : null);
   if (!fc) return null;
 
   const expRet = fc.expected_return_pct ?? 0;
@@ -27,6 +30,9 @@ export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
   const genDate = fc.generated_at
     ? new Date(fc.generated_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
     : '';
+  const bandLo = fc.calibrated_p10 || fc.p10;
+  const bandHi = fc.calibrated_p90 || fc.p90;
+  const scaled = fc.calibration_band_scale && fc.calibration_band_scale !== 1;
 
   return (
     <div className={`card fade-in ${className}`}>
@@ -46,21 +52,24 @@ export default function TimesFMForecast({ ticker, apiBase, className = '' }) {
         </div>
         <div>
           <div className="meta-label">Target (p50)</div>
-          <div className="forecast-target">₹{fc.target_20d?.toFixed(2)}</div>
+          <div className="forecast-target">{formatINR(fc.target_20d)}</div>
         </div>
         <div>
-          <div className="meta-label">Range (p10–p90)</div>
+          <div className="meta-label">Range ({scaled ? 'calibrated 80%' : 'p10–p90'})</div>
           <div className="forecast-range mono">
-            ₹{fc.p10?.[fc.p10.length - 1]?.toFixed(0)} – ₹{fc.p90?.[fc.p90.length - 1]?.toFixed(0)}
+            {formatINR(bandLo?.[bandLo.length - 1], 0)} – {formatINR(bandHi?.[bandHi.length - 1], 0)}
           </div>
         </div>
       </div>
 
-      <ForecastBand p10={fc.p10} p50={fc.p50} p90={fc.p90} lastClose={fc.last_close} />
+      <ForecastBand p10={bandLo} p50={fc.p50} p90={bandHi} lastClose={fc.last_close} />
 
       <div className="forecast-note">
-        Zero-shot forecast by Google TimesFM 3.0 from the last close of ₹{fc.last_close?.toFixed(2)}.
-        Bands show the 10th–90th percentile range — not financial advice.
+        Zero-shot forecast by Google TimesFM 3.0 from the last close of {formatINR(fc.last_close)}.
+        {scaled
+          ? ` Bands empirically widened ${fc.calibration_band_scale}× from historical calibration toward ~80% coverage.`
+          : ' Bands show the 10th–90th percentile range.'}{' '}
+        Not financial advice.
       </div>
     </div>
   );

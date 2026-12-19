@@ -1,13 +1,72 @@
 import {
   SMA, EMA, RSI, MACD, BollingerBands,
   Stochastic, ATR, OBV, ADX, WilliamsR,
-  CCI, VWAP
+  CCI
 } from 'technicalindicators';
 
 /**
  * Technical Analysis Engine
  * Computes all major technical indicators and generates trading signals
  */
+
+function istDayKey(dateVal) {
+  if (!dateVal) return null;
+  const d = new Date(dateVal);
+  if (isNaN(d)) return null;
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+/**
+ * Session-anchored VWAP for intraday bars (resets every IST trading session)
+ * and rolling 20-bar VWAP for daily bars (avoids meaningless 1-year cumulative VWAP).
+ */
+export function computeVwapSeries(valid) {
+  if (!valid.length || !valid.some(b => b.volume > 0)) {
+    return { values: valid.map(() => null), mode: null };
+  }
+  const dayCounts = new Map();
+  for (const b of valid) {
+    const dk = istDayKey(b.date);
+    if (dk) dayCounts.set(dk, (dayCounts.get(dk) || 0) + 1);
+  }
+  const isIntraday = [...dayCounts.values()].some(c => c > 1);
+
+  if (isIntraday) {
+    let curDay = null;
+    let cumPV = 0;
+    let cumV = 0;
+    const values = valid.map(b => {
+      const dk = istDayKey(b.date);
+      if (dk !== curDay) {
+        curDay = dk;
+        cumPV = 0;
+        cumV = 0;
+      }
+      const tp = (b.high + b.low + b.close) / 3;
+      const v = b.volume > 0 ? b.volume : 0;
+      cumPV += tp * v;
+      cumV += v;
+      return cumV > 0 ? cumPV / cumV : null;
+    });
+    return { values, mode: 'session' };
+  }
+
+  // Daily chart: rolling 20-bar VWAP.
+  const win = 20;
+  const values = valid.map((_, i) => {
+    const start = Math.max(0, i - win + 1);
+    let pv = 0;
+    let vv = 0;
+    for (let j = start; j <= i; j++) {
+      const b = valid[j];
+      const v = b.volume > 0 ? b.volume : 0;
+      pv += ((b.high + b.low + b.close) / 3) * v;
+      vv += v;
+    }
+    return vv > 0 ? pv / vv : null;
+  });
+  return { values, mode: 'rolling20' };
+}
 
 export function computeIndicators(historicalData) {
   const clean = (historicalData || []).filter(d => d && d.close != null && Number.isFinite(d.close));
@@ -61,13 +120,14 @@ export function computeIndicators(historicalData) {
 
   // === VOLUME INDICATORS ===
   const obv = OBV.calculate({ close: closes, volume: volumes });
-  let vwapValues = [];
-  try {
-    const hasVol = volumes.some(v => v > 0);
-    if (hasVol && closes.length >= 2) {
-      vwapValues = VWAP.calculate({ high: highs, low: lows, close: closes, volume: volumes });
-    }
-  } catch { /* ignore */ }
+  const normalizedBars = clean.map(d => ({
+    date: d.date,
+    high: d.high ?? d.close,
+    low: d.low ?? d.close,
+    close: d.close,
+    volume: d.volume ?? 0,
+  }));
+  const { values: vwapValues, mode: vwapMode } = computeVwapSeries(normalizedBars);
 
   // Volume spike vs 20-day average & 20-day OBV slope
   const recentVols = volumes.slice(-21, -1).filter(v => v > 0);
@@ -158,6 +218,7 @@ export function computeIndicators(historicalData) {
       ema13: latestEMA13,
       ema26: latestEMA26,
       vwap: latestVWAP,
+      vwapMode,
       volumeRatio: volumeRatio != null ? Math.round(volumeRatio * 100) / 100 : null,
       obvTrend,
       levels,
@@ -367,23 +428,49 @@ function generateSignals(data) {
     });
   }
 
-  // Overall signal summary
+  // Overall signal summary: grouped by indicator family so correlated
+  // indicators (e.g. Stochastic + Williams %R, EMA + SMA) don't double-count
+  // and 4 neutral oscillators don't drown out a clean trend setup.
   const buyCount = signals.filter(s => s.signal === 'BUY').length;
   const sellCount = signals.filter(s => s.signal === 'SELL').length;
   const neutralCount = signals.filter(s => s.signal === 'NEUTRAL').length;
 
+  const valOf = (s) => (s.signal === 'BUY' ? 1 : s.signal === 'SELL' ? -1 : 0);
+  const families = {
+    trend: { weight: 0.40, members: ['EMA 5/13/26', 'Moving Averages'] },
+    momentum: { weight: 0.30, members: ['MACD', 'RSI', 'Stochastic', 'Williams %R'] },
+    volatility: { weight: 0.15, members: ['Bollinger Bands'] },
+    volume: { weight: 0.15, members: ['Volume', 'Volume (OBV)'] },
+  };
+  let weightedSum = 0;
+  let activeWeight = 0;
+  const familyBreakdown = {};
+  for (const [name, cfg] of Object.entries(families)) {
+    const matched = signals.filter(s => cfg.members.includes(s.indicator));
+    if (!matched.length) continue;
+    const score = matched.reduce((a, s) => a + valOf(s), 0) / matched.length; // -1..+1
+    familyBreakdown[name] = {
+      score: Math.round(score * 100),
+      signal: score > 0.2 ? 'BUY' : score < -0.2 ? 'SELL' : 'NEUTRAL',
+    };
+    weightedSum += score * cfg.weight;
+    activeWeight += cfg.weight;
+  }
+  const compositeScore = activeWeight > 0 ? Math.round((weightedSum / activeWeight) * 100) : 0;
   let overallSignal = 'NEUTRAL';
-  if (buyCount > sellCount && buyCount > neutralCount) overallSignal = 'BUY';
-  else if (sellCount > buyCount && sellCount > neutralCount) overallSignal = 'SELL';
+  if (compositeScore >= 25) overallSignal = 'BUY';
+  else if (compositeScore <= -25) overallSignal = 'SELL';
 
   return {
     individual: signals,
     summary: {
       overall: overallSignal,
+      score: compositeScore,
       buy: buyCount,
       sell: sellCount,
       neutral: neutralCount,
       total: signals.length,
+      familyBreakdown,
     },
   };
 }

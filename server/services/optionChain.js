@@ -2,8 +2,20 @@
 // Cached 10 min — option prices move, but we screen, not market-make.
 // Every function returns null on failure — never throws.
 
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
 import { NseIndia } from 'stock-nse-india';
 import { cached } from './cache.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+let holidaySet = new Set();
+try {
+  const h = JSON.parse(readFileSync(join(__dirname, '../../shared/nse-holidays.json'), 'utf-8'));
+  holidaySet = new Set(h.holidays || []);
+} catch { /* fallback to weekdays only */ }
 
 const CHAIN_TTL_MS = 10 * 60 * 1000;
 
@@ -30,15 +42,35 @@ function pick(obj, keys) {
 }
 
 function parseNseDate(s) {
-  // '08-Sep-2026' -> Date (local midnight approx is fine for DTE math)
+  // '08-Sep-2026' -> UTC midnight representing the calendar date (avoids local TZ drift).
   const d = new Date(s);
-  return isNaN(d) ? null : d;
+  if (isNaN(d)) return null;
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
 }
 
-function isoLocal(d) {
-  // IST-safe YYYY-MM-DD (toISOString would shift to the previous day).
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+function istTodayUtcMidnight(now = new Date()) {
+  const s = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function isoDate(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Count NSE trading days in (todayIst, expiryDate] excluding weekends and fixed NSE holidays. */
+export function countTradingDays(fromDate, toDate) {
+  if (!fromDate || !toDate || toDate <= fromDate) return 0;
+  let count = 0;
+  const cur = new Date(fromDate.getTime());
+  while (cur < toDate) {
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    const dow = cur.getUTCDay();
+    if (dow === 0 || dow === 6) continue;
+    if (holidaySet.has(isoDate(cur))) continue;
+    count++;
+  }
+  return count;
 }
 
 /**
@@ -81,11 +113,13 @@ function withTimeout(promise, ms) {
 }
 
 function nearestExpiry(dates) {
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  const valid = dates.map(parseNseDate).filter(Boolean);
-  const expiry = valid.find(d => d >= now) || valid[0] || null;
-  return { expiry, dteDays: expiry ? Math.max(0, Math.round((expiry - now) / 86400000)) : null };
+  const today = istTodayUtcMidnight();
+  const valid = dates.map(parseNseDate).filter(Boolean).sort((a, b) => a - b);
+  const expiry = valid.find(d => d >= today) || valid[0] || null;
+  if (!expiry) return { expiry: null, dteDays: null, tradingDteDays: null };
+  const dteDays = Math.max(0, Math.round((expiry - today) / 86400000));
+  const tradingDteDays = Math.max(0, countTradingDays(today, expiry));
+  return { expiry, dteDays, tradingDteDays };
 }
 
 function pickAtm(strikes, spot) {
@@ -102,7 +136,7 @@ function parseIndexChain(symbol, raw, rec) {
   if (!Array.isArray(rows) || rows.length === 0) return null;
 
   const spot = num(rec.underlyingValue, raw.underlyingValue);
-  const { expiry, dteDays } = nearestExpiry(rec.expiryDates || []);
+  const { expiry, dteDays, tradingDteDays } = nearestExpiry(rec.expiryDates || []);
   if (dteDays === null) return null;
 
   const strikes = rows.map(r => {
@@ -121,7 +155,7 @@ function parseIndexChain(symbol, raw, rec) {
     };
   }).filter(Boolean);
 
-  return finishChain(symbol, spot, expiry, dteDays, strikes);
+  return finishChain(symbol, spot, expiry, dteDays, tradingDteDays, strikes);
 }
 
 function parseEquityChain(symbol, rows) {
@@ -141,10 +175,10 @@ function parseEquityChain(symbol, rows) {
     .map(k => ({ key: k, date: parseNseDate(k) }))
     .filter(x => x.date)
     .sort((a, b) => a.date - b.date);
-  const now = new Date();
-  now.setHours(0, 0, 0, 0);
-  const chosen = dated.find(x => x.date >= now) || dated[0];
-  const dteDays = Math.max(0, Math.round((chosen.date - now) / 86400000));
+  const today = istTodayUtcMidnight();
+  const chosen = dated.find(x => x.date >= today) || dated[0];
+  const dteDays = Math.max(0, Math.round((chosen.date - today) / 86400000));
+  const tradingDteDays = Math.max(0, countTradingDays(today, chosen.date));
 
   const legs = new Map(); // strike -> { ce, pe }
   for (const r of byExpiry.get(chosen.key)) {
@@ -171,18 +205,19 @@ function parseEquityChain(symbol, rows) {
     peOi: l.pe?.oi ?? null,
   }));
 
-  return finishChain(symbol, spot, chosen.date, dteDays, strikes);
+  return finishChain(symbol, spot, chosen.date, dteDays, tradingDteDays, strikes);
 }
 
-function finishChain(symbol, spot, expiry, dteDays, strikes) {
+function finishChain(symbol, spot, expiry, dteDays, tradingDteDays, strikes) {
   if (!spot || strikes.length < 5) return null;
   const atm = pickAtm(strikes, spot);
   if (!atm) return null;
   return {
     underlying: symbol,
     spot,
-    expiry: expiry ? isoLocal(expiry) : null,
+    expiry: expiry ? isoDate(expiry) : null,
     dteDays,
+    tradingDteDays,
     atmStrike: atm.strike,
     strikes,
   };

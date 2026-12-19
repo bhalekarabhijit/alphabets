@@ -2831,3 +2831,166 @@ html.dark .skeleton-line,
 html.dark .skeleton-box {
   background: rgba(255, 255, 255, 0.08);
 }
+
+/* ============================================ */
+/*  Price Ladder, Compare, Accessibility & Meta */
+/* ============================================ */
+
+.suggestion-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.suggestion-btn.active,
+.suggestion-btn:focus-visible {
+  background: var(--surface-soft);
+  outline: none;
+}
+
+.ticker-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ticker-link-btn:hover {
+  text-decoration: underline;
+}
+
+.chip-btn {
+  border: 1px solid var(--hairline-soft);
+  background: var(--surface-soft);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pick-row-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+}
+
+.indicator-value-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 720px) {
+  .indicator-value-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.family-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--spacing-md);
+}
+
+.price-ladder {
+  margin: 12px 0 16px;
+  padding: 12px 14px;
+  border-radius: var(--rounded-md);
+  background: var(--surface-soft);
+  border: 1px solid var(--hairline-soft);
+}
+
+.ladder-labels,
+.ladder-prices {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ladder-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-strong);
+  margin: 10px 0;
+  overflow: visible;
+}
+
+.ladder-zone-loss,
+.ladder-zone-gain {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.ladder-zone-loss {
+  background: rgba(207, 32, 47, 0.35);
+}
+
+.ladder-zone-gain {
+  background: rgba(5, 177, 105, 0.35);
+}
+
+.ladder-pin {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--surface);
+}
+
+.ladder-pin.stop { background: #cf202f; }
+.ladder-pin.entry { background: #0052ff; }
+.ladder-pin.target { background: #05b169; }
+
+.validation-note {
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--rounded-md);
+  background: rgba(244, 176, 0, 0.12);
+  border: 1px solid rgba(244, 176, 0, 0.35);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.model-meta-bar {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline-soft);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cold-start-banner {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: var(--rounded-pill);
+  background: rgba(0, 82, 255, 0.08);
+  color: var(--primary);
+  font-size: 12px;
+}
+
+.compare-table th,
+.compare-table td {
+  white-space: nowrap;
+}
+
+html.dark .suggestion-btn.active,
+html.dark .suggestion-btn:focus-visible,
+html.dark .price-ladder {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+html.dark .validation-note {
+  background: rgba(244, 176, 0, 0.14);
+}

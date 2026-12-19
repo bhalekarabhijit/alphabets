@@ -1,19 +1,21 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { getQuote, getQuotesBatch, getFundamentals, getHistoricalData, searchTickers, getYahooNews, getUniverseInfo, getNewListings, getYahooStatus } from './services/yahooFinance.js';
-import { getMarketSnapshot, getScreeningBundle, getSnapshotQuotes, getSnapshotTechnicals } from './services/marketData.js';
+import { getMarketSnapshot, getScreeningBundle, getSnapshotQuotes, getSnapshotTechnicals, getMarketRegime } from './services/marketData.js';
 import { buildQuantView } from './services/quantView.js';
 import { computeIndicators } from './services/technicalAnalysis.js';
-import { initOpenRouter, analyzeStock, deepDailyPickAnalysis } from './services/geminiAnalyzer.js';
+import { initOpenRouter, analyzeStock, deepDailyPickAnalysis, askAlphabets } from './services/geminiAnalyzer.js';
 import { cached, cacheSet, getCacheStats, isNseMarketHours, TTL } from './services/cache.js';
 import { getForecast, getTimesfmPicks, getUniverseStatus, UNIVERSES } from './services/timesfmForecast.js';
 import { screenStraddles } from './services/straddle.js';
 import { loadRepoJson } from './services/repoJson.js';
 import { buildBrief } from './services/portfolio.js';
-import { askAlphabets } from './services/geminiAnalyzer.js';
+import { tickerParamMiddleware, sanitizeTicker, createRateLimiter, validateAndEnrichAiPlan, formatInrCrores } from './services/validation.js';
+import { computePaperStats } from '../papertrade/track.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: join(__dirname, '.env') });
@@ -21,9 +23,33 @@ dotenv.config(); // fallback to CWD .env if present
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+app.set('trust proxy', 1);
 
-app.use(cors());
-app.use(express.json());
+const DEFAULT_ORIGINS = [
+  'https://alphabets-flame.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:4173',
+];
+const extraOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+const allowedOrigins = new Set([...DEFAULT_ORIGINS, ...extraOrigins]);
+
+app.use(cors({
+  origin(origin, cb) {
+    // Allow non-browser requests (curl, GitHub Actions, health checks) and allowlisted origins.
+    if (!origin || allowedOrigins.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+      return cb(null, true);
+    }
+    return cb(null, false);
+  },
+}));
+app.use(express.json({ limit: '64kb' }));
+
+const generalLimiter = createRateLimiter({ windowMs: 60_000, max: 180, name: 'API' });
+const aiLimiter = createRateLimiter({ windowMs: 60_000, max: 20, name: 'AI' });
+const refreshLimiter = createRateLimiter({ windowMs: 10 * 60_000, max: 4, name: 'forecast refresh' });
+app.use('/api', generalLimiter);
 
 if (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY !== 'your_openrouter_api_key_here' && process.env.OPENROUTER_API_KEY !== 'sk-or-v1-your-openrouter-api-key-here') {
   initOpenRouter(process.env.OPENROUTER_API_KEY);
@@ -32,20 +58,9 @@ if (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY !== 'your_o
   console.warn('⚠️  OPENROUTER_API_KEY not set. AI analysis will fail until set.');
 }
 
-const NIFTY_50 = [
-  'RELIANCE.NS', 'TCS.NS', 'HDFCBANK.NS', 'INFY.NS', 'ICICIBANK.NS',
-  'HINDUNILVR.NS', 'ITC.NS', 'SBIN.NS', 'BHARTIARTL.NS', 'KOTAKBANK.NS',
-  'LT.NS', 'AXISBANK.NS', 'ASIANPAINT.NS', 'MARUTI.NS', 'SUNPHARMA.NS',
-  'TITAN.NS', 'BAJFINANCE.NS', 'HCLTECH.NS', 'WIPRO.NS', 'ULTRACEMCO.NS',
-  'TATASTEEL.NS', 'JSWSTEEL.NS', 'NTPC.NS', 'POWERGRID.NS', 'ONGC.NS',
-  'M&M.NS', 'TMPV.NS', 'ADANIPORTS.NS', 'TECHM.NS', 'COALINDIA.NS',
-  'ADANIENT.NS', 'BPCL.NS', 'DIVISLAB.NS', 'DRREDDY.NS', 'CIPLA.NS',
-  'GRASIM.NS', 'HEROMOTOCO.NS', 'EICHERMOT.NS', 'BRITANNIA.NS', 'NESTLEIND.NS',
-  'APOLLOHOSP.NS', 'SBILIFE.NS', 'BAJAJFINSV.NS', 'INDUSINDBK.NS', 'HDFCLIFE.NS',
-  'TATACONSUM.NS', 'PIDILITIND.NS', 'DABUR.NS', 'SHREECEM.NS', 'UPL.NS',
-];
+const NIFTY_50 = JSON.parse(readFileSync(join(__dirname, '../shared/nifty50.json'), 'utf-8'));
 
-app.get('/api/quote/:ticker', async (req, res) => {
+app.get('/api/quote/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const quote = await getQuote(req.params.ticker);
     res.json({ success: true, data: quote, synthetic: quote._synthetic || false });
@@ -100,10 +115,12 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-app.get('/api/chart/:ticker', async (req, res) => {
+app.get('/api/chart/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const period = req.query.period || '1d';
-    const data = await getHistoricalData(req.params.ticker, period);
+    const allowedPeriods = new Set(['intraday', '1w', '1mo', '3mo', '1d']);
+    const safePeriod = allowedPeriods.has(period) ? period : '1d';
+    const data = await getHistoricalData(req.params.ticker, safePeriod);
     const indicators = computeIndicators(data);
     res.json({
       success: true,
@@ -119,7 +136,7 @@ app.get('/api/chart/:ticker', async (req, res) => {
   }
 });
 
-app.get('/api/fundamentals/:ticker', async (req, res) => {
+app.get('/api/fundamentals/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const data = await getFundamentals(req.params.ticker);
     res.json({ success: true, data });
@@ -128,7 +145,7 @@ app.get('/api/fundamentals/:ticker', async (req, res) => {
   }
 });
 
-app.get('/api/technicals/:ticker', async (req, res) => {
+app.get('/api/technicals/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const historical = await getHistoricalData(req.params.ticker, '1d');
     const technicals = computeIndicators(historical);
@@ -138,7 +155,7 @@ app.get('/api/technicals/:ticker', async (req, res) => {
   }
 });
 
-app.get('/api/news/:ticker', async (req, res) => {
+app.get('/api/news/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const news = await getYahooNews(req.params.ticker);
     res.json({ success: true, data: news });
@@ -191,7 +208,7 @@ function shapeMarketPayload(snap) {
 }
 
 // Fast market-data leg for progressive dashboard rendering (no LLM wait).
-app.get('/api/market/:ticker', async (req, res) => {
+app.get('/api/market/:ticker', tickerParamMiddleware, async (req, res) => {
   try {
     const ticker = req.params.ticker;
     const snap = await getMarketSnapshot(ticker, '1d');
@@ -206,8 +223,54 @@ app.get('/api/market/:ticker', async (req, res) => {
   }
 });
 
+// Side-by-side comparison of 2-3 tickers.
+app.get('/api/compare', async (req, res) => {
+  try {
+    const raw = String(req.query.tickers || '').split(',').map(s => sanitizeTicker(s)).filter(Boolean);
+    const tickers = [...new Set(raw)].slice(0, 3);
+    if (tickers.length < 2) {
+      return res.status(400).json({ success: false, error: 'Provide 2 or 3 comma-separated valid tickers' });
+    }
+    await getQuotesBatch(tickers).catch(() => {});
+    const results = await Promise.all(tickers.map(async (t) => {
+      try {
+        const snap = await getMarketSnapshot(t, '1d');
+        return {
+          ticker: snap.ticker,
+          name: snap.quote?.name || snap.ticker,
+          price: snap.quote?.price ?? null,
+          changePercent: snap.quote?.changePercent ?? null,
+          marketCap: snap.quote?.marketCap ?? null,
+          sector: snap.fundamentals?.sector || snap.quote?.sector || null,
+          pe: snap.fundamentals?.trailingPE ?? null,
+          pb: snap.fundamentals?.priceToBook ?? null,
+          roe: snap.fundamentals?.returnOnEquity ?? null,
+          debtToEquity: snap.fundamentals?.debtToEquity ?? null,
+          fScore: snap.fundamentals?.fScore ?? null,
+          rsi: snap.technicals?.current?.rsi ?? null,
+          ema5: snap.technicals?.current?.ema5 ?? null,
+          ema13: snap.technicals?.current?.ema13 ?? null,
+          ema26: snap.technicals?.current?.ema26 ?? null,
+          signal: snap.technicals?.signals?.summary?.overall || 'NEUTRAL',
+          signalScore: snap.technicals?.signals?.summary?.score ?? 0,
+          rs20d: snap.marketRegime?.relativeStrength20d ?? null,
+          timesfmReturn: snap.timesfm?.expected_return_pct ?? null,
+          quantConfidence: snap.quantView?.confidence ?? null,
+          synthetic: snap.synthetic,
+          sources: snap.sources,
+        };
+      } catch (e) {
+        return { ticker: t, error: e.message };
+      }
+    }));
+    res.json({ success: true, data: results });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // AI-only leg (reads cached market snapshot in RAM, runs OpenRouter analysis).
-app.get('/api/analyze/:ticker/ai', async (req, res) => {
+app.get('/api/analyze/:ticker/ai', tickerParamMiddleware, aiLimiter, async (req, res) => {
   try {
     const ticker = req.params.ticker;
     const snap = await getMarketSnapshot(ticker, '1d');
@@ -217,7 +280,7 @@ app.get('/api/analyze/:ticker/ai', async (req, res) => {
       ? null
       : snap.fundamentals;
 
-    const aiAnalysis = await analyzeStock(ticker, {
+    const rawAi = await analyzeStock(ticker, {
       quote: snap.quote,
       fundamentals: cleanFundamentals,
       dailyTechnicals: snap.technicals,
@@ -225,6 +288,12 @@ app.get('/api/analyze/:ticker/ai', async (req, res) => {
       timesfm: snap.timesfm,
       quantView: snap.quantView || null,
       marketRegime: snap.marketRegime || null,
+    });
+    const aiAnalysis = validateAndEnrichAiPlan(rawAi, {
+      livePrice: snap.quote?.price,
+      atr: snap.technicals?.current?.atr,
+      actionField: 'action',
+      isDailyPick: false,
     });
 
     res.json({
@@ -241,7 +310,7 @@ app.get('/api/analyze/:ticker/ai', async (req, res) => {
   }
 });
 
-app.get('/api/analyze/:ticker', async (req, res) => {
+app.get('/api/analyze/:ticker', tickerParamMiddleware, aiLimiter, async (req, res) => {
   try {
     const ticker = req.params.ticker;
     console.log(`\n🔍 Analyzing ${ticker} for Investment...`);
@@ -256,7 +325,7 @@ app.get('/api/analyze/:ticker', async (req, res) => {
 
     console.log(`  ✅ Market & News Data fetched${timesfm ? ' (incl. TimesFM quant)' : ''} [${sources.quote}/${sources.fundamentals}/${sources.history}]`);
 
-    const aiAnalysis = await analyzeStock(ticker, {
+    const rawAi = await analyzeStock(ticker, {
       quote,
       fundamentals: cleanFundamentals,
       dailyTechnicals,
@@ -264,6 +333,12 @@ app.get('/api/analyze/:ticker', async (req, res) => {
       timesfm,
       quantView: snap.quantView || null,
       marketRegime: snap.marketRegime || null,
+    });
+    const aiAnalysis = validateAndEnrichAiPlan(rawAi, {
+      livePrice: quote?.price,
+      atr: dailyTechnicals?.current?.atr,
+      actionField: 'action',
+      isDailyPick: false,
     });
     console.log(`  ✅ AI Investment Analysis complete`);
 
@@ -288,7 +363,10 @@ app.post('/api/watchlist/scan', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Provide an array of tickers' });
     }
 
-    const tickers = rawTickers.slice(0, 10).map(t => t.toUpperCase());
+    const tickers = [...new Set(rawTickers.map(sanitizeTicker).filter(Boolean))].slice(0, 10);
+    if (!tickers.length) {
+      return res.status(400).json({ success: false, error: 'No valid tickers provided' });
+    }
     // One batched request warms the quote cache for the bundles below.
     await getQuotesBatch(tickers);
 
@@ -333,7 +411,7 @@ app.post('/api/watchlist/scan', async (req, res) => {
   }
 });
 
-app.get('/api/daily-pick', async (req, res) => {
+app.get('/api/daily-pick', aiLimiter, async (req, res) => {
   try {
     const data = await cached('daily-pick', TTL.DAILY_PICK, computeDailyPick);
     res.json({ success: true, data });
@@ -370,10 +448,13 @@ async function computeDailyPick() {
     console.log(`   Screening ${NIFTY_50.length} Nifty 50 stocks (1 batched request)...`);
     allQuotes = await getQuotesBatch(NIFTY_50);
   }
-  const realQuotes = allQuotes.filter(q => q && q.source !== 'synthetic' && q.price > 0);
+  const realQuotes = allQuotes.filter(q => q && q.source !== 'synthetic' && !q._synthetic && q.price > 0);
+  if (realQuotes.length === 0) {
+    throw new Error('Live exchange quotes unavailable for Nifty 50 screening. Refusing synthetic daily pick.');
+  }
 
   // Screen: momentum + volume activity + distance from 52w low (value).
-  const screened = (realQuotes.length ? realQuotes : allQuotes)
+  const screened = realQuotes
     .map(q => {
       const range = (q.fiftyTwoWeekHigh || 0) - (q.fiftyTwoWeekLow || 0);
       const offLow = range > 0 ? ((q.price - q.fiftyTwoWeekLow) / range) * 100 : 50;
@@ -388,7 +469,10 @@ async function computeDailyPick() {
   console.log(`   ✅ Screened to ${screened.length} candidates, running full analysis...`);
 
   // Precomputed technicals (after-close snapshot) skip 10 live chart calls.
-  const snapTech = await getSnapshotTechnicals();
+  const [snapTech, marketRegime] = await Promise.all([
+    getSnapshotTechnicals(),
+    getMarketRegime().catch(() => null),
+  ]);
   if (snapTech) console.log(`   Using snapshot technicals (${snapTech.asOf})`);
 
   const candidates = [];
@@ -399,15 +483,23 @@ async function computeDailyPick() {
         // Snapshot technicals skip the live chart fetch for this ticker.
         const snapT = snapTech?.technicals?.[ticker] || null;
         const bundle = await getScreeningBundle(ticker, { period: '1d', news: true, timesfm: true, skipHistory: !!snapT });
+        if (bundle.sources?.quote === 'synthetic' || bundle.quote?._synthetic) return null;
+        if (!snapT && (bundle.sources?.history === 'synthetic' || bundle.history?._synthetic)) return null;
         const technicals = snapT || bundle.technicals;
-        const { quote, fundamentals, news, timesfm } = bundle;
+        const { quote, news, timesfm } = bundle;
+        const fundamentals = (bundle.sources?.fundamentals === 'synthetic' || bundle.fundamentals?._synthetic)
+          ? null
+          : bundle.fundamentals;
         const volumeRatio = quote.avgVolume > 0 ? (quote.volume / quote.avgVolume) * 100 : 100;
-        let marketCapFormatted = 'N/A';
-        if (quote.marketCap) {
-          if (quote.marketCap >= 1e12) marketCapFormatted = (quote.marketCap / 1e12).toFixed(2) + 'T';
-          else if (quote.marketCap >= 1e9) marketCapFormatted = (quote.marketCap / 1e9).toFixed(2) + 'B';
-          else marketCapFormatted = (quote.marketCap / 1e6).toFixed(2) + 'M';
-        }
+        const marketCapFormatted = formatInrCrores(quote.marketCap);
+
+        const closes = (bundle.history || []).map(b => b.close).filter(Number.isFinite);
+        const stockRet20 = closes.length >= 21 && closes[closes.length - 21] > 0
+          ? ((closes[closes.length - 1] / closes[closes.length - 21]) - 1) * 100
+          : null;
+        const relativeStrength20d = (stockRet20 != null && marketRegime?.niftyReturn20d != null)
+          ? Math.round((stockRet20 - marketRegime.niftyReturn20d) * 100) / 100
+          : null;
 
         return {
           ticker,
@@ -423,6 +515,7 @@ async function computeDailyPick() {
           technicals,
           news: news || [],
           timesfm: timesfm || null,
+          relativeStrength20d,
           quantView: buildQuantView({ quote, history: bundle.history, timesfm, technicals }),
         };
       } catch (e) {
@@ -433,16 +526,32 @@ async function computeDailyPick() {
     candidates.push(...batchResults.filter(Boolean));
   }
 
+  if (candidates.length === 0) {
+    throw new Error('No reliable non-synthetic candidates available for daily pick.');
+  }
+
   console.log(`   ✅ Full data for ${candidates.length} candidates`);
   console.log(`   🤖 Sending to AI for deep analysis...`);
 
-  const aiDecision = await deepDailyPickAnalysis(candidates);
+  const rawDecision = await deepDailyPickAnalysis(candidates, marketRegime);
+  const winner = candidates.find(c => c.ticker === String(rawDecision.best_ticker || '').toUpperCase())
+    || candidates[0];
+  const aiDecision = validateAndEnrichAiPlan(
+    { ...rawDecision, best_ticker: winner.ticker, name: rawDecision.name || winner.name },
+    {
+      livePrice: winner.price,
+      atr: winner.technicals?.current?.atr,
+      actionField: 'investment_type',
+      isDailyPick: true,
+    }
+  );
 
   console.log(`   ✅ Daily Pick: ${aiDecision.best_ticker}`);
   console.log(`   📊 Confidence: ${aiDecision.confidence}%\n`);
 
   return {
     pick: aiDecision,
+    marketRegime,
     candidates_analyzed: candidates.length,
     screened_from: NIFTY_50.length,
     timestamp: new Date().toISOString(),
@@ -456,13 +565,17 @@ app.get('/api/universes', async (req, res) => {
   res.json({ success: true, data: await getUniverseStatus() });
 });
 
-app.get('/api/forecast/:ticker', async (req, res) => {
-  const universe = req.query.universe || 'nifty50';
+app.get('/api/forecast/:ticker', tickerParamMiddleware, async (req, res) => {
+  // Search across all universes unless caller explicitly specifies one.
+  const universe = req.query.universe ? String(req.query.universe) : null;
+  if (universe && !UNIVERSES.some(u => u.id === universe)) {
+    return res.status(400).json({ success: false, error: `Unknown universe: ${universe}` });
+  }
   const fc = await getForecast(req.params.ticker, universe);
   if (!fc) {
     return res.json({
       success: false,
-      error: `No TimesFM forecast for this ticker in ${universe} yet. Forecasts refresh nightly; use the Refresh button on the Recommendations page to generate them on demand.`,
+      error: `No TimesFM forecast for this ticker${universe ? ` in ${universe}` : ''} yet. Forecasts refresh nightly; use the Refresh button on the Recommendations page to generate them on demand.`,
     });
   }
   res.json({ success: true, data: fc });
@@ -492,9 +605,10 @@ app.get('/api/straddle', async (req, res) => {
 });
 
 // ---------- Portfolio brief (holdings in, morning brief out) ----------
-app.post('/api/portfolio/brief', async (req, res) => {
+app.post('/api/portfolio/brief', aiLimiter, async (req, res) => {
   try {
-    const data = await buildBrief(req.body?.tickers || []);
+    const raw = Array.isArray(req.body?.tickers) ? req.body.tickers.map(sanitizeTicker).filter(Boolean) : [];
+    const data = await buildBrief(raw);
     res.json({ success: true, data });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message });
@@ -502,7 +616,7 @@ app.post('/api/portfolio/brief', async (req, res) => {
 });
 
 // ---------- Ask terminal (one grounded LLM call over live context) ----------
-app.post('/api/ask', async (req, res) => {
+app.post('/api/ask', aiLimiter, async (req, res) => {
   try {
     const question = String(req.body?.question || '').slice(0, 500).trim();
     if (!question) return res.status(400).json({ success: false, error: 'Ask a question' });
@@ -562,7 +676,13 @@ app.get('/api/paper-trades', async (req, res) => {
   if (!data) {
     return res.json({ success: false, error: 'No paper trades yet. The tracker runs weekdays after market close.' });
   }
-  res.json({ success: true, data });
+  // Always compute honest cleanStats + legacyPrematureExits even for older committed files.
+  const enrichedStats = computePaperStats(
+    data.open || [],
+    data.closed || [],
+    data.stats?.updated || new Date().toISOString().slice(0, 10)
+  );
+  res.json({ success: true, data: { ...data, stats: { ...data.stats, ...enrichedStats } } });
 });
 
 // ---------- Snapshots (precomputed board, see /snapshot/README.md) ----------
@@ -581,7 +701,7 @@ app.get('/api/snapshot', async (req, res) => {
 const GH_REPO = process.env.GH_REPO || 'bhalekarabhijit/alphabets';
 const GH_WORKFLOW = 'timesfm-nightly.yml';
 
-app.post('/api/forecast/refresh', async (req, res) => {
+app.post('/api/forecast/refresh', refreshLimiter, async (req, res) => {
   const universe = req.body?.universe || 'nifty50';
   if (!UNIVERSES.some(u => u.id === universe)) {
     return res.status(400).json({ success: false, error: `Unknown universe: ${universe}` });
@@ -620,7 +740,8 @@ app.post('/api/forecast/refresh', async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {  console.log(`\n🚀 Alphabets API Server running on http://localhost:${PORT}`);
+app.listen(PORT, () => {
+  console.log(`\n🚀 Alphabets API Server running on http://localhost:${PORT}`);
   console.log(`   Market Focus: India (NSE/BSE)`);
   console.log(`   Daily Pick: Scans ${NIFTY_50.length} Nifty 50 stocks`);
   console.log(`\n   Try: http://localhost:${PORT}/api/analyze/RELIANCE.NS\n`);

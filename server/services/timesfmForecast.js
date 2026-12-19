@@ -10,6 +10,7 @@
 import { readFileSync, statSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { loadRepoJson } from './repoJson.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -27,7 +28,7 @@ export const UNIVERSES = [
 ];
 
 const fileCache = new Map(); // disk path -> { mtime, data }
-const mem = new Map();       // `${kind}:${universe}` -> { doc, fetchedAt }
+const mem = new Map();       // `${kind}:${universe}` -> { doc, fetchedAt, etag }
 
 function loadFile(path) {
   try {
@@ -72,14 +73,17 @@ function remoteUrls(kind, universe) {
   return urls;
 }
 
-async function fetchRemoteJson(url) {
+async function fetchRemoteJson(url, etag = null) {
   try {
+    const headers = { 'User-Agent': 'Alphabets/1.0' };
+    if (etag) headers['If-None-Match'] = etag;
     const res = await fetch(url, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      headers: { 'User-Agent': 'Alphabets/1.0' },
+      headers,
     });
+    if (res.status === 304) return { notModified: true, etag: res.headers.get('etag') || etag };
     if (!res.ok) return null;
-    return await res.json();
+    return { data: await res.json(), etag: res.headers.get('etag') || null };
   } catch {
     return null;
   }
@@ -97,12 +101,18 @@ function persistDisk(kind, universe, doc) {
 
 async function revalidateDoc(kind, universe, currentDoc) {
   const key = `${kind}:${universe}`;
+  const prevEtag = mem.get(key)?.etag || null;
   for (const url of remoteUrls(kind, universe)) {
-    const remote = await fetchRemoteJson(url);
-    if (!remote) continue;
+    const res = await fetchRemoteJson(url, prevEtag);
+    if (!res) continue;
+    if (res.notModified) {
+      mem.set(key, { doc: currentDoc, fetchedAt: Date.now(), etag: res.etag });
+      return currentDoc;
+    }
+    const remote = res.data;
     if (!currentDoc || (remote.generated_at && remote.generated_at !== currentDoc.generated_at)) {
       persistDisk(kind, universe, remote);
-      mem.set(key, { doc: remote, fetchedAt: Date.now() });
+      mem.set(key, { doc: remote, fetchedAt: Date.now(), etag: res.etag });
       console.log(`📈 TimesFM ${kind} [${universe}] as of ${remote.generated_at}`);
       return remote;
     }
@@ -136,6 +146,23 @@ function normalizeTicker(t) {
   return t.toUpperCase().trim().replace(/\.NS$/, '').replace(/\.BO$/, '');
 }
 
+async function getEmpiricalBandScale() {
+  try {
+    const cal = await loadRepoJson('forecast/calibration.json');
+    if (cal?.recommended_band_scale && Number.isFinite(cal.recommended_band_scale)) {
+      return Math.max(0.8, Math.min(2.0, cal.recommended_band_scale));
+    }
+    const vals = Object.values(cal?.results || {});
+    if (vals.length >= 3) {
+      const avgCov = vals.reduce((a, v) => a + (v.coverage_pct ?? 80), 0) / vals.length;
+      if (avgCov > 10 && avgCov < 78) {
+        return Math.min(1.6, Math.max(1.0, Math.round((80 / avgCov) * 100) / 100));
+      }
+    }
+  } catch { /* ignore */ }
+  return 1.0;
+}
+
 export async function getForecast(roughTicker, universe = null) {
   const key = normalizeTicker(roughTicker);
   const candidates = universe ? [universe] : UNIVERSES.map(u => u.id);
@@ -148,11 +175,21 @@ export async function getForecast(roughTicker, universe = null) {
       || data.forecasts[`${key}.NS`]
       || data.forecasts[`${key}.BO`];
     if (fc) {
+      const scale = await getEmpiricalBandScale();
+      const calibrated_p10 = scale !== 1 && Array.isArray(fc.p10) && Array.isArray(fc.p50)
+        ? fc.p10.map((v, i) => Math.round((fc.p50[i] - (fc.p50[i] - v) * scale) * 100) / 100)
+        : fc.p10;
+      const calibrated_p90 = scale !== 1 && Array.isArray(fc.p90) && Array.isArray(fc.p50)
+        ? fc.p90.map((v, i) => Math.round((fc.p50[i] + (v - fc.p50[i]) * scale) * 100) / 100)
+        : fc.p90;
       return {
         ...fc,
         universe: u,
         generated_at: data.generated_at,
         model: data.model || 'timesfm',
+        calibration_band_scale: scale,
+        calibrated_p10,
+        calibrated_p90,
       };
     }
   }

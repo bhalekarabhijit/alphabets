@@ -1,3 +1,5 @@
+import { formatINR, formatCrores } from '../utils/format';
+
 export default function FundamentalAnalysis({ fundamentals, className = '' }) {
   if (!fundamentals) return null;
 
@@ -30,19 +32,20 @@ export default function FundamentalAnalysis({ fundamentals, className = '' }) {
       metrics: [
         { name: 'Revenue Growth', value: fundamentals.revenueGrowth, format: 'percent', good: v => v > 0.1 },
         { name: 'Earnings Growth', value: fundamentals.earningsGrowth, format: 'percent', good: v => v > 0.1 },
-        { name: 'EPS (TTM)', value: fundamentals.eps, format: 'dollar' },
-        { name: 'Forward EPS', value: fundamentals.forwardEps, format: 'dollar' },
+        { name: 'EPS (TTM)', value: fundamentals.eps, format: 'inr' },
+        { name: 'Forward EPS', value: fundamentals.forwardEps, format: 'inr' },
       ],
     },
     {
       title: 'Financial Health',
       metrics: [
-        { name: 'Debt/Equity', value: fundamentals.debtToEquity, format: 'number', good: v => v < 100 },
+        { name: 'Debt/Equity', value: fundamentals.debtToEquity, format: 'deRatio', good: v => v < 100 },
         { name: 'Current Ratio', value: fundamentals.currentRatio, format: 'number', good: v => v > 1.5 },
         { name: 'Quick Ratio', value: fundamentals.quickRatio, format: 'number', good: v => v > 1 },
         { name: 'Total Cash', value: fundamentals.totalCash, format: 'large' },
         { name: 'Total Debt', value: fundamentals.totalDebt, format: 'large' },
-        { name: 'Book Value', value: fundamentals.bookValue, format: 'dollar' },
+        { name: 'Book Value', value: fundamentals.bookValue, format: 'inr' },
+        ...(fundamentals.fScore != null ? [{ name: 'Piotroski F-Score', value: fundamentals.fScore, format: 'fscore', good: v => v >= 7 }] : []),
       ],
     },
     {
@@ -55,9 +58,9 @@ export default function FundamentalAnalysis({ fundamentals, className = '' }) {
     {
       title: 'Analyst Consensus',
       metrics: [
-        { name: 'Target Price', value: fundamentals.targetMeanPrice, format: 'dollar' },
-        { name: 'Target High', value: fundamentals.targetHighPrice, format: 'dollar' },
-        { name: 'Target Low', value: fundamentals.targetLowPrice, format: 'dollar' },
+        { name: 'Target Price', value: fundamentals.targetMeanPrice, format: 'inr' },
+        { name: 'Target High', value: fundamentals.targetHighPrice, format: 'inr' },
+        { name: 'Target Low', value: fundamentals.targetLowPrice, format: 'inr' },
         { name: 'Rating', value: fundamentals.recommendationKey, format: 'text' },
         { name: 'Beta', value: fundamentals.beta, format: 'number' },
         { name: 'Short Ratio', value: fundamentals.shortRatio, format: 'number' },
@@ -69,6 +72,7 @@ export default function FundamentalAnalysis({ fundamentals, className = '' }) {
     <div className={`card fade-in ${className}`}>
       <div className="card-header">
         <div className="card-title">Fundamental Analysis</div>
+        {fundamentals.sector && <span className="card-meta">{fundamentals.sector}</span>}
       </div>
 
       <div className="fundamentals-grid">
@@ -96,20 +100,14 @@ function formatValue(val, format) {
   if (val === null || val === undefined) return '—';
   switch (format) {
     case 'percent': return (val * 100).toFixed(1) + '%';
-    case 'dollar': return '₹' + Number(val).toFixed(2);
+    case 'inr': return formatINR(val);
+    case 'deRatio': return `${(Number(val) / 100).toFixed(2)}×`;
+    case 'fscore': return `${val}/9`;
     case 'number': return Number(val).toFixed(2);
-    case 'large': return formatLargeNumber(val);
+    case 'large': return formatCrores(val);
     case 'text': return String(val).toUpperCase();
     default: return String(val);
   }
-}
-
-function formatLargeNumber(num) {
-  if (!num) return '—';
-  if (num >= 1e12) return '₹' + (num / 1e12).toFixed(2) + 'T';
-  if (num >= 1e9) return '₹' + (num / 1e9).toFixed(2) + 'B';
-  if (num >= 1e6) return '₹' + (num / 1e6).toFixed(0) + 'M';
-  return '₹' + num.toLocaleString();
 }
 
 function getValueColorClass(val, goodFn) {

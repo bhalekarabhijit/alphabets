@@ -1,3 +1,6 @@
+import PriceLadder from './PriceLadder';
+import { formatINR } from '../utils/format';
+
 export default function AIRecommendation({ analysis, quote, loading = false, error = null, className = '' }) {
   if (loading && !analysis) {
     return (
@@ -83,23 +86,30 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
       <div className="ai-targets">
         <div className="target-item">
           <div className="target-label">Entry Price</div>
-          <div className="target-value entry">
-            ₹{entryPrice?.toFixed(2) || '—'}
-          </div>
+          <div className="target-value entry">{entryPrice ? formatINR(entryPrice) : '—'}</div>
         </div>
         <div className="target-item">
           <div className="target-label">Target Price</div>
-          <div className="target-value target">
-            {targetPrice ? `₹${targetPrice.toFixed(2)}` : '—'}
-          </div>
+          <div className="target-value target">{targetPrice ? formatINR(targetPrice) : '—'}</div>
         </div>
         <div className="target-item">
           <div className="target-label">Stop Loss</div>
-          <div className="target-value stoploss">
-            {stopLoss ? `₹${stopLoss.toFixed(2)}` : '—'}
-          </div>
+          <div className="target-value stoploss">{stopLoss ? formatINR(stopLoss) : '—'}</div>
         </div>
       </div>
+
+      <PriceLadder
+        entry={entryPrice}
+        target={targetPrice}
+        stop={stopLoss}
+        riskReward={analysis.risk_reward_ratio}
+      />
+
+      {analysis._meta?.corrections?.length > 0 && (
+        <div className="validation-note">
+          Prices sanitized against live quote ({analysis._meta.corrections.length} adjustment{analysis._meta.corrections.length === 1 ? '' : 's'}).
+        </div>
+      )}
 
       {analysis.time_horizon && (
         <div className="time-horizon">
@@ -209,6 +219,14 @@ export default function AIRecommendation({ analysis, quote, loading = false, err
           {analysis.detailed_analysis.split('\n').filter(Boolean).map((para, i) => (
             <p key={i}>{para}</p>
           ))}
+        </div>
+      )}
+
+      {analysis._meta?.model && (
+        <div className="model-meta-bar">
+          <span>Model: <strong>{analysis._meta.model}</strong></span>
+          {analysis._meta.fallbackUsed && <span> · fallback</span>}
+          {analysis._meta.priceValidated && <span> · prices verified server-side</span>}
         </div>
       )}
     </div>

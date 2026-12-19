@@ -33,6 +33,47 @@ const MAX_NEW_PER_DAY = 3;
 const TP_MULT = 1.5;
 const SL_MULT = 0.5;
 const TIME_EXIT_DTE = 3;
+// Conservative round-trip cost estimate (% of straddle premium):
+// bid-ask spread + brokerage + STT (sell side) + GST/stamp/exchange charges.
+const EST_ROUND_TRIP_COST_PCT = 1.5;
+
+function istDateStr(now = new Date()) {
+  return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+export function shouldSettleIntrinsic(pos, todayIst) {
+  return Boolean(pos?.expiry && todayIst >= pos.expiry);
+}
+
+export function computePaperStats(open, closed, todayIst) {
+  const wins = closed.filter(p => p.pnlPct > 0);
+  const premature = closed.filter(
+    p => p.exitReason && p.exitReason.includes('expired') && p.expiry && p.exitDate < p.expiry
+  );
+  const cleanClosed = closed.filter(p => !premature.includes(p));
+  const cleanWins = cleanClosed.filter(p => p.pnlPct > 0);
+
+  const avg = (arr, fn) => arr.length ? round2(arr.reduce((a, p) => a + fn(p), 0) / arr.length) : null;
+  const netPct = (p) => (p.netPnlPct != null ? p.netPnlPct : p.pnlPct - EST_ROUND_TRIP_COST_PCT);
+
+  return {
+    updated: todayIst,
+    openCount: open.length,
+    closedCount: closed.length,
+    winRate: closed.length ? round2((wins.length / closed.length) * 100) : null,
+    avgPnlPct: avg(closed, p => p.pnlPct),
+    totalPnlPct: round2(closed.reduce((a, p) => a + p.pnlPct, 0)),
+    estCostPct: EST_ROUND_TRIP_COST_PCT,
+    avgNetPnlPct: avg(closed, netPct),
+    legacyPrematureExits: premature.length,
+    cleanStats: {
+      closedCount: cleanClosed.length,
+      winRate: cleanClosed.length ? round2((cleanWins.length / cleanClosed.length) * 100) : null,
+      avgPnlPct: avg(cleanClosed, p => p.pnlPct),
+      avgNetPnlPct: avg(cleanClosed, netPct),
+    },
+  };
+}
 
 function loadState() {
   try {
@@ -51,13 +92,29 @@ function yahooTicker(sym) {
   return sym === 'NIFTY' ? '^NSEI' : `${sym}.NS`;
 }
 
-async function straddleValue(sym, strike, expiry) {
+async function straddleValue(sym, strike, expiry, todayIst) {
   const chain = await getOptionChain(sym);
-  if (!chain) return { value: null, spot: null, gone: true };
-  if (chain.expiry !== expiry) return { value: null, spot: chain.spot, gone: true };
+  if (!chain) return { value: null, spot: null, expired: false, missingReason: 'chain-unavailable' };
+  if (chain.expiry !== expiry) {
+    // Only consider expired if today (IST) is actually on/past expiry date.
+    // Otherwise NSE rolled/filtered or returned another series — do NOT liquidate early.
+    return {
+      value: null,
+      spot: chain.spot,
+      expired: Boolean(expiry && todayIst >= expiry),
+      missingReason: `expiry-mismatch(${chain.expiry})`,
+    };
+  }
   const row = chain.strikes.find(s => s.strike === strike);
-  if (!row || !row.ceLtp || !row.peLtp) return { value: null, spot: chain.spot, gone: true };
-  return { value: row.ceLtp + row.peLtp, spot: chain.spot, gone: false, dte: chain.dteDays };
+  if (!row || !row.ceLtp || !row.peLtp) {
+    return {
+      value: null,
+      spot: chain.spot,
+      expired: Boolean(expiry && todayIst >= expiry),
+      missingReason: 'leg-ltp-missing',
+    };
+  }
+  return { value: row.ceLtp + row.peLtp, spot: chain.spot, expired: false, dte: chain.dteDays };
 }
 
 async function settleIntrinsic(pos) {
@@ -74,15 +131,17 @@ async function settleIntrinsic(pos) {
 
 async function main() {
   const state = loadState();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateStr();
   let entered = 0, exited = 0;
 
   // ---- 1. MTM + exits on open positions ----
   for (const pos of state.open) {
     if (pos.status !== 'open') continue;
     try {
-      const { value, spot, gone, dte } = await straddleValue(pos.underlying, pos.strike, pos.expiry);
-      pos.lastValue = value;
+      const { value, spot, expired, missingReason, dte } = await straddleValue(
+        pos.underlying, pos.strike, pos.expiry, today
+      );
+      pos.lastValue = value ?? pos.lastValue;
       pos.lastSpot = spot ?? pos.lastSpot;
       pos.lastChecked = today;
 
@@ -92,7 +151,7 @@ async function main() {
         if (value >= pos.entryCost * TP_MULT) exitReason = 'take-profit +50%';
         else if (value <= pos.entryCost * SL_MULT) exitReason = 'stop-loss -50%';
         else if (dte != null && dte <= TIME_EXIT_DTE) exitReason = `time exit (${dte}d to expiry)`;
-      } else if (gone) {
+      } else if (expired && shouldSettleIntrinsic(pos, today)) {
         const intrinsic = await settleIntrinsic(pos);
         if (intrinsic != null) {
           exitReason = 'expired — settled at intrinsic value';
@@ -102,16 +161,19 @@ async function main() {
 
       if (exitReason) {
         const pnlPct = ((exitValue - pos.entryCost) / pos.entryCost) * 100;
+        const netPnlPct = pnlPct - EST_ROUND_TRIP_COST_PCT;
         state.closed.push({
           ...pos, status: 'closed', exitDate: today,
-          exitReason, exitValue: round2(exitValue), pnlPct: round2(pnlPct),
+          exitReason, exitValue: round2(exitValue),
+          pnlPct: round2(pnlPct),
+          netPnlPct: round2(netPnlPct),
         });
         pos.status = 'closed-exited';
         exited++;
-        console.log(`  EXIT ${pos.underlying} ${pos.strike}: ${exitReason} -> ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%`);
+        console.log(`  EXIT ${pos.underlying} ${pos.strike}: ${exitReason} -> ${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}% (net ${netPnlPct >= 0 ? '+' : ''}${netPnlPct.toFixed(1)}%)`);
       } else {
         const live = value != null ? ((value - pos.entryCost) / pos.entryCost) * 100 : null;
-        console.log(`  HOLD ${pos.underlying} ${pos.strike}: ${live != null ? (live >= 0 ? '+' : '') + live.toFixed(1) + '%' : 'no quote'}`);
+        console.log(`  HOLD ${pos.underlying} ${pos.strike}: ${live != null ? (live >= 0 ? '+' : '') + live.toFixed(1) + '%' : `no quote (${missingReason})`}`);
       }
     } catch (e) {
       console.warn(`  ⚠️ ${pos.underlying}: ${e.message?.slice(0, 100)}`);
@@ -123,6 +185,7 @@ async function main() {
   try {
     const screen = await screenStraddles();
     const cands = (screen.rows || [])
+      .filter(r => !r.volOutlier)
       .filter(r => r.verdict === 'EDGE' && (r.edge ?? 0) >= MIN_EDGE && (r.dteDays ?? 0) >= MIN_DTE_ENTRY)
       .filter(r => !state.open.some(p => p.underlying === r.underlying))
       .filter(r => !state.closed.some(p => p.underlying === r.underlying && p.expiry === r.expiry && p.strike === r.atmStrike))
@@ -152,25 +215,21 @@ async function main() {
 
   // ---- 3. Stats + save ----
   const closed = state.closed;
-  const wins = closed.filter(p => p.pnlPct > 0);
-  state.stats = {
-    updated: today,
-    openCount: state.open.length,
-    closedCount: closed.length,
-    winRate: closed.length ? round2((wins.length / closed.length) * 100) : null,
-    avgPnlPct: closed.length ? round2(closed.reduce((a, p) => a + p.pnlPct, 0) / closed.length) : null,
-    totalPnlPct: round2(closed.reduce((a, p) => a + p.pnlPct, 0)),
-  };
+  state.stats = computePaperStats(state.open, closed, today);
   saveState(state);
   console.log(`✅ done: ${entered} entered, ${exited} exited, ${state.open.length} open. ` +
-    (closed.length ? `Track: ${closed.length} closed, ${state.stats.winRate}% win, avg ${state.stats.avgPnlPct >= 0 ? '+' : ''}${state.stats.avgPnlPct}%` : 'No closed trades yet.'));
+    (closed.length
+      ? `Track: ${closed.length} closed (${state.stats.legacyPrematureExits} legacy premature), clean win ${state.stats.cleanStats.winRate}% avg ${state.stats.cleanStats.avgPnlPct >= 0 ? '+' : ''}${state.stats.cleanStats.avgPnlPct}% (net ${state.stats.cleanStats.avgNetPnlPct >= 0 ? '+' : ''}${state.stats.cleanStats.avgNetPnlPct}%)`
+      : 'No closed trades yet.'));
 }
 
 function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
-main().catch(e => {
-  console.error('Paper trader failed:', e);
-  process.exit(1);
-});
+if (process.argv[1] === __filename) {
+  main().catch(e => {
+    console.error('Paper trader failed:', e);
+    process.exit(1);
+  });
+}

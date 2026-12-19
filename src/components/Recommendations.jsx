@@ -195,24 +195,41 @@ function Scorecard({ scorecard, onAnalyze }) {
     <div className="paper-panel">
       <div className="section-subtitle">Model scorecard 📊</div>
       {results.length > 0 ? (
-        <div className="paper-stats">
-          <div className="paper-stat">
-            <div className="meta-label">In band</div>
-            <div className="mono">{avg('coverage_pct')}%</div>
+        <>
+          <div className="paper-stats">
+            <div className="paper-stat">
+              <div className="meta-label">In band (target 80%)</div>
+              <div className={`mono ${Number(avg('coverage_pct')) < 72 ? 'negative' : 'positive'}`}>{avg('coverage_pct')}%</div>
+            </div>
+            <div className="paper-stat">
+              <div className="meta-label">Direction (vs 50% base)</div>
+              <div className="mono">{avg('sign_accuracy_pct')}%</div>
+            </div>
+            <div className="paper-stat">
+              <div className="meta-label">Avg error</div>
+              <div className="mono">
+                {avg('mae_pct')}%
+                {cal.summary?.avg_zero_drift_mae_pct != null && (
+                  <span className="card-meta"> (naive {cal.summary.avg_zero_drift_mae_pct}%)</span>
+                )}
+              </div>
+            </div>
+            <div className="paper-stat">
+              <div className="meta-label">Graded</div>
+              <div className="mono">{cal.snapshots_evaluated}</div>
+            </div>
           </div>
-          <div className="paper-stat">
-            <div className="meta-label">Right direction</div>
-            <div className="mono">{avg('sign_accuracy_pct')}%</div>
-          </div>
-          <div className="paper-stat">
-            <div className="meta-label">Avg error</div>
-            <div className="mono">{avg('mae_pct')}%</div>
-          </div>
-          <div className="paper-stat">
-            <div className="meta-label">Graded</div>
-            <div className="mono">{cal.snapshots_evaluated}</div>
-          </div>
-        </div>
+          {cal.recommended_band_scale != null && (
+            <div className="forecast-note" style={{ marginTop: '8px' }}>
+              Conformal band scale: <strong>{cal.recommended_band_scale}×</strong> (widens historical p10–p90 intervals toward true 80% coverage).
+            </div>
+          )}
+          {cal.recommended_band_scale == null && Number(avg('coverage_pct')) < 72 && (
+            <div className="validation-note" style={{ marginTop: '8px' }}>
+              Raw TimesFM bands are under-dispersed ({avg('coverage_pct')}% vs 80% target) — bands are automatically widened in live cards and straddle checks.
+            </div>
+          )}
+        </>
       ) : (
         <div className="forecast-note">
           Keeping score honestly: every forecast is archived and graded against reality
@@ -254,7 +271,9 @@ function Scorecard({ scorecard, onAnalyze }) {
                   <div className="pick-symbol">{d.ticker}</div>
                   <div className="pick-name-sm">
                     {d.date} · conf {d.confidence}% · entry ₹{d.entry}
-                    {d.outcome ? ` · ${d.outcome} (${d.return_pct >= 0 ? '+' : ''}${d.return_pct}%)` : ''}
+                    {d.outcome === 'INVALID_ENTRY'
+                      ? ' · INVALID_ENTRY (pre-validation price)'
+                      : d.outcome ? ` · ${d.outcome}${d.return_pct != null ? ` (${d.return_pct >= 0 ? '+' : ''}${d.return_pct}%)` : ''}` : ''}
                   </div>
                 </div>
                 <div className="pick-cta">→</div>

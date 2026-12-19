@@ -1,0 +1,8 @@
+{
+  "note": "Fixed national/exchange NSE equity holidays (100% deterministic annually). Append annual lunar/festival holidays from the official NSE holiday circular each year.",
+  "holidays": [
+    "2025-01-26", "2025-05-01", "2025-08-15", "2025-10-02", "2025-12-25",
+    "2026-01-26", "2026-05-01", "2026-08-15", "2026-10-02", "2026-12-25",
+    "2027-01-26", "2027-05-01", "2027-08-15", "2027-10-02", "2027-12-25"
+  ]
+}

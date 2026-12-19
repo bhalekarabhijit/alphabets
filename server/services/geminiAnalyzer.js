@@ -110,6 +110,15 @@ async function callModel(prompt, maxTokens = 8192) {
       try {
         const parsed = await tryModel(model, prompt, maxTokens, useJsonMode);
         if (model !== models[0]) console.log(`  ↪ AI response via fallback model ${model}`);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          parsed._meta = {
+            ...(parsed._meta || {}),
+            model,
+            fallbackUsed: model !== models[0],
+            jsonMode: useJsonMode,
+            generatedAt: new Date().toISOString(),
+          };
+        }
         return parsed;
       } catch (error) {
         lastError = error;
@@ -251,9 +260,9 @@ Current Price: ₹${currentPrice?.toFixed(2) || 'N/A'} (Indian Rupees - INR)
 - Operating Margin: ${operatingMargin}%
 - Revenue Growth (YoY): ${revenueGrowth}%
 - Earnings Growth (YoY): ${earningsGrowth}%
-- Debt to Equity: ${debtToEquity}
+- Debt to Equity: ${debtToEquity}${debtToEquity !== 'N/A' ? ' (Yahoo %; e.g. 50 = 0.5x)' : ''}
 - Current Ratio: ${currentRatio}
-- Analyst Target Price: ₹${analystTarget?.toFixed(2) || 'N/A'}
+${fundamentals?.sector ? `- Sector: ${fundamentals.sector}\n` : ''}${fundamentals?.fScore != null ? `- Piotroski F-Score: ${fundamentals.fScore}/9\n` : ''}- Analyst Target Price: ₹${analystTarget?.toFixed(2) || 'N/A'}
 - Analyst Consensus: ${recommendationKey || 'N/A'}
 
 === TECHNICAL SETUP (Daily Chart) ===
@@ -448,7 +457,7 @@ Respond with ONLY this exact JSON format:
   }
 }
 
-export async function deepDailyPickAnalysis(candidates) {
+export async function deepDailyPickAnalysis(candidates, marketRegime = null) {
   const candidatesText = candidates.map((c, idx) => {
     const newsSummary = c.news && c.news.length > 0
       ? c.news.slice(0, 3).map(n => `  - ${n.headline} (${n.source})`).join('\n')
@@ -457,8 +466,8 @@ export async function deepDailyPickAnalysis(candidates) {
     return `=== CANDIDATE ${idx + 1}: ${c.ticker} (${c.name}) ===
 CURRENT PRICE: ₹${c.price?.toFixed(2) || 'N/A'}
 CHANGE TODAY: ${c.changePercent?.toFixed(2) || 'N/A'}%
-MARKET CAP: ₹${c.marketCapFormatted || 'N/A'}
-
+MARKET CAP: ${c.marketCapFormatted || 'N/A'}
+${c.fundamentals?.sector ? `SECTOR: ${c.fundamentals.sector}\n` : ''}${c.relativeStrength20d != null ? `20D RELATIVE STRENGTH vs NIFTY 50: ${c.relativeStrength20d >= 0 ? '+' : ''}${c.relativeStrength20d.toFixed(2)}% (${c.relativeStrength20d >= 0 ? 'Outperforming' : 'Underperforming'})\n` : ''}
 FUNDAMENTAL METRICS:
 - P/E Ratio: ${c.fundamentals?.trailingPE?.toFixed(2) || 'N/A'}
 - Forward P/E: ${c.fundamentals?.forwardPE?.toFixed(2) || 'N/A'}
@@ -466,9 +475,9 @@ FUNDAMENTAL METRICS:
 - ROE: ${c.fundamentals?.returnOnEquity ? (c.fundamentals.returnOnEquity * 100).toFixed(1) + '%' : 'N/A'}
 - Revenue Growth: ${c.fundamentals?.revenueGrowth ? (c.fundamentals.revenueGrowth * 100).toFixed(1) + '%' : 'N/A'}
 - Profit Margin: ${c.fundamentals?.profitMargin ? (c.fundamentals.profitMargin * 100).toFixed(1) + '%' : 'N/A'}
-- Debt/Equity: ${c.fundamentals?.debtToEquity?.toFixed(2) || 'N/A'}
+- Debt/Equity: ${c.fundamentals?.debtToEquity != null ? `${c.fundamentals.debtToEquity.toFixed(2)} (Yahoo %)` : 'N/A'}
 - Current Ratio: ${c.fundamentals?.currentRatio?.toFixed(2) || 'N/A'}
-- Analyst Target: ₹${c.fundamentals?.targetMeanPrice?.toFixed(2) || 'N/A'}
+${c.fundamentals?.fScore != null ? `- Piotroski F-Score: ${c.fundamentals.fScore}/9\n` : ''}- Analyst Target: ₹${c.fundamentals?.targetMeanPrice?.toFixed(2) || 'N/A'}
 - Analyst Rating: ${c.fundamentals?.recommendationKey || 'N/A'}
 
 TECHNICAL INDICATORS (Daily):
@@ -531,6 +540,9 @@ ANALYSIS FRAMEWORK (apply to each candidate):
    - The TIMESFM 20D line is a price-history-only statistical drift estimate.
    - Prefer candidates where quant direction agrees with fundamentals/news, but a strong fundamental+news case OVERRULES a weak or contradictory quant signal.
    - Mention the quant signal's role in why_this_stock in one clause.
+
+BROADER MARKET REGIME:
+${formatRegimeSection(marketRegime)}
 
 CANDIDATES TO ANALYZE:
 
