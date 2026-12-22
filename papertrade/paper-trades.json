@@ -10,9 +10,9 @@
       "entrySpot": 257.1,
       "entryEdge": 3,
       "entryBreakevenPct": 3.52,
-      "lastValue": 9.05,
-      "lastSpot": 257.1,
-      "lastChecked": "2026-12-18"
+      "lastValue": 8.7,
+      "lastSpot": 250.65,
+      "lastChecked": "2026-12-22"
     },
     {
       "status": "open",
@@ -24,9 +24,9 @@
       "entrySpot": 1405.4,
       "entryEdge": 2.12,
       "entryBreakevenPct": 2.45,
-      "lastValue": 34.5,
-      "lastSpot": 1405.4,
-      "lastChecked": "2026-12-18"
+      "lastValue": 27.549999999999997,
+      "lastSpot": 1395,
+      "lastChecked": "2026-12-22"
     },
     {
       "status": "open",
@@ -38,9 +38,51 @@
       "entrySpot": 2540,
       "entryEdge": 2.01,
       "entryBreakevenPct": 3.15,
-      "lastValue": 80,
-      "lastSpot": 2540,
-      "lastChecked": "2026-12-18"
+      "lastValue": 62.75,
+      "lastSpot": 2533,
+      "lastChecked": "2026-12-22"
+    },
+    {
+      "status": "open",
+      "underlying": "ICICIBANK",
+      "strike": 1620,
+      "expiry": "2026-12-29",
+      "entryDate": "2026-12-22",
+      "entryCost": 25.5,
+      "entrySpot": 1620,
+      "entryEdge": 2.17,
+      "entryBreakevenPct": 1.57,
+      "lastValue": 25.5,
+      "lastSpot": 1620,
+      "lastChecked": "2026-12-22"
+    },
+    {
+      "status": "open",
+      "underlying": "INFY",
+      "strike": 1120,
+      "expiry": "2026-12-29",
+      "entryDate": "2026-12-22",
+      "entryCost": 30.1,
+      "entrySpot": 1118.1,
+      "entryEdge": 1.75,
+      "entryBreakevenPct": 2.69,
+      "lastValue": 30.1,
+      "lastSpot": 1118.1,
+      "lastChecked": "2026-12-22"
+    },
+    {
+      "status": "open",
+      "underlying": "LT",
+      "strike": 4250,
+      "expiry": "2026-12-29",
+      "entryDate": "2026-12-22",
+      "entryCost": 64.55,
+      "entrySpot": 4259,
+      "entryEdge": 1.64,
+      "entryBreakevenPct": 1.52,
+      "lastValue": 64.55,
+      "lastSpot": 4259,
+      "lastChecked": "2026-12-22"
     }
   ],
   "closed": [
@@ -838,8 +880,8 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-18",
-    "openCount": 3,
+    "updated": "2026-12-22",
+    "openCount": 6,
     "closedCount": 44,
     "winRate": 59.09,
     "avgPnlPct": 31.14,
