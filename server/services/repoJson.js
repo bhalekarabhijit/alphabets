@@ -50,6 +50,10 @@ async function fetchRemote(relPath, etag = null) {
   }
 }
 
+function isRevalidateDisabled() {
+  return process.env.GITHUB_ACTIONS === 'true' || process.env.DISABLE_REPO_REVALIDATE === '1';
+}
+
 async function revalidateRepoJson(relPath, abs, currentDoc) {
   const prevEtag = mem.get(relPath)?.etag || null;
   const res = await fetchRemote(relPath, prevEtag);
@@ -59,16 +63,20 @@ async function revalidateRepoJson(relPath, abs, currentDoc) {
     return currentDoc;
   }
   const remote = res.data;
-  if (remote) {
+  if (!remote) return currentDoc;
+
+  const unchanged = currentDoc != null && JSON.stringify(remote) === JSON.stringify(currentDoc);
+  mem.set(relPath, { doc: unchanged ? currentDoc : remote, fetchedAt: Date.now(), etag: res.etag });
+  if (unchanged) return currentDoc;
+
+  if (!isRevalidateDisabled()) {
     try {
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, JSON.stringify(remote, null, 2));
       fileCache.delete(abs);
     } catch { /* ephemeral/read-only FS: ignore */ }
-    mem.set(relPath, { doc: remote, fetchedAt: Date.now(), etag: res.etag });
-    return remote;
   }
-  return currentDoc;
+  return remote;
 }
 
 export async function loadRepoJson(relPath) {
@@ -80,12 +88,16 @@ export async function loadRepoJson(relPath) {
   let doc = loadDisk(abs) || entry?.doc || null;
 
   if (doc) {
-    mem.set(relPath, { doc, fetchedAt: now });
-    revalidateRepoJson(relPath, abs, doc).catch(() => {});
+    mem.set(relPath, { doc, fetchedAt: now, etag: entry?.etag || null });
+    // In GitHub Actions / batch jobs, the checked-out repo IS origin/main;
+    // revalidating from raw.githubusercontent.com would dirty tracked JSON files.
+    if (!isRevalidateDisabled()) {
+      revalidateRepoJson(relPath, abs, doc).catch(() => {});
+    }
     return doc;
   }
 
   doc = await revalidateRepoJson(relPath, abs, null);
-  mem.set(relPath, { doc, fetchedAt: now });
+  mem.set(relPath, { doc, fetchedAt: now, etag: mem.get(relPath)?.etag || null });
   return doc;
 }

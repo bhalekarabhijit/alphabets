@@ -41,6 +41,8 @@ jobs:
         run: npm ci
 
       - name: Run snapshotter
+        env:
+          DISABLE_REPO_REVALIDATE: '1'
         run: |
           # Cron decides the job by data staleness (not exact UTC hour, since
           # GitHub Actions schedules frequently fire hours late!).

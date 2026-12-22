@@ -30,6 +30,8 @@ jobs:
         run: npm ci
 
       - name: Run paper trader
+        env:
+          DISABLE_REPO_REVALIDATE: '1'
         run: node ../papertrade/track.mjs
 
       - name: Commit track record

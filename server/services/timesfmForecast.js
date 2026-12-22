@@ -89,9 +89,14 @@ async function fetchRemoteJson(url, etag = null) {
   }
 }
 
+function isRevalidateDisabled() {
+  return process.env.GITHUB_ACTIONS === 'true' || process.env.DISABLE_REPO_REVALIDATE === '1';
+}
+
 // Best-effort write-through so restarts within a deploy stay instant.
 // (Render disk is ephemeral — git + GitHub raw remain source of truth.)
 function persistDisk(kind, universe, doc) {
+  if (isRevalidateDisabled()) return;
   try {
     const prefix = kind === 'picks' ? 'picks' : 'forecasts';
     writeFileSync(join(forecastDir(), `${prefix}-${universe}.json`), JSON.stringify(doc, null, 2));
@@ -116,6 +121,7 @@ async function revalidateDoc(kind, universe, currentDoc) {
       console.log(`📈 TimesFM ${kind} [${universe}] as of ${remote.generated_at}`);
       return remote;
     }
+    mem.set(key, { doc: currentDoc, fetchedAt: Date.now(), etag: res.etag });
     break;
   }
   return currentDoc;
@@ -132,13 +138,15 @@ async function getDoc(kind, universe) {
   // Stale-while-revalidate: if disk/mem already has a doc, return immediately (0ms)
   // and refresh in the background instead of blocking interactive requests up to 15s.
   if (doc) {
-    mem.set(key, { doc, fetchedAt: now });
-    revalidateDoc(kind, universe, doc).catch(() => {});
+    mem.set(key, { doc, fetchedAt: now, etag: entry?.etag || null });
+    if (!isRevalidateDisabled()) {
+      revalidateDoc(kind, universe, doc).catch(() => {});
+    }
     return doc;
   }
 
   doc = await revalidateDoc(kind, universe, null);
-  mem.set(key, { doc, fetchedAt: now });
+  mem.set(key, { doc, fetchedAt: now, etag: mem.get(key)?.etag || null });
   return doc;
 }
 
