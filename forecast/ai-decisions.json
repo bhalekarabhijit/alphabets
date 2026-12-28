@@ -89,5 +89,15 @@
     "stop": 4600,
     "confidence": 72,
     "model": "nvidia/nemotron-3.5-super-vl:free"
+  },
+  {
+    "date": "2026-12-28",
+    "ticker": "NTPC.NS",
+    "action": "SWING",
+    "entry": 316,
+    "target": 332,
+    "stop": 303,
+    "confidence": 55,
+    "model": "nvidia/nemotron-3.5-super-vl:free"
   }
 ]
