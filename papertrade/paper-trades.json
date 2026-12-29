@@ -1,5 +1,48 @@
 {
-  "open": [],
+  "open": [
+    {
+      "status": "open",
+      "underlying": "TMPV",
+      "strike": 245,
+      "expiry": "2027-01-25",
+      "entryDate": "2026-12-30",
+      "entryCost": 17.75,
+      "entrySpot": 247.3,
+      "entryEdge": 1.55,
+      "entryBreakevenPct": 7.18,
+      "lastValue": 17.75,
+      "lastSpot": 247.3,
+      "lastChecked": "2026-12-30"
+    },
+    {
+      "status": "open",
+      "underlying": "ICICIBANK",
+      "strike": 1640,
+      "expiry": "2027-01-25",
+      "entryDate": "2026-12-30",
+      "entryCost": 75.85,
+      "entrySpot": 1642.1,
+      "entryEdge": 1.52,
+      "entryBreakevenPct": 4.62,
+      "lastValue": 75.85,
+      "lastSpot": 1642.1,
+      "lastChecked": "2026-12-30"
+    },
+    {
+      "status": "open",
+      "underlying": "TCS",
+      "strike": 2480,
+      "expiry": "2027-01-25",
+      "entryDate": "2026-12-30",
+      "entryCost": 159.45,
+      "entrySpot": 2470.7,
+      "entryEdge": 1.36,
+      "entryBreakevenPct": 6.45,
+      "lastValue": 159.45,
+      "lastSpot": 2470.7,
+      "lastChecked": "2026-12-30"
+    }
+  ],
   "closed": [
     {
       "status": "closed",
@@ -947,8 +990,8 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-29",
-    "openCount": 0,
+    "updated": "2026-12-30",
+    "openCount": 3,
     "closedCount": 52,
     "winRate": 53.85,
     "avgPnlPct": 45.76,
