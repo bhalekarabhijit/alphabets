@@ -12,7 +12,7 @@
       "entryBreakevenPct": 7.18,
       "lastValue": 17.75,
       "lastSpot": 247.3,
-      "lastChecked": "2026-12-30"
+      "lastChecked": "2026-12-31"
     },
     {
       "status": "open",
@@ -26,7 +26,7 @@
       "entryBreakevenPct": 4.62,
       "lastValue": 75.85,
       "lastSpot": 1642.1,
-      "lastChecked": "2026-12-30"
+      "lastChecked": "2026-12-31"
     },
     {
       "status": "open",
@@ -38,9 +38,23 @@
       "entrySpot": 2470.7,
       "entryEdge": 1.36,
       "entryBreakevenPct": 6.45,
-      "lastValue": 159.45,
-      "lastSpot": 2470.7,
-      "lastChecked": "2026-12-30"
+      "lastValue": 153.2,
+      "lastSpot": 2432.4,
+      "lastChecked": "2026-12-31"
+    },
+    {
+      "status": "open",
+      "underlying": "SUNPHARMA",
+      "strike": 2200,
+      "expiry": "2027-01-25",
+      "entryDate": "2026-12-31",
+      "entryCost": 98.15,
+      "entrySpot": 2206.2,
+      "entryEdge": 1.6,
+      "entryBreakevenPct": 4.45,
+      "lastValue": 98.15,
+      "lastSpot": 2206.2,
+      "lastChecked": "2026-12-31"
     }
   ],
   "closed": [
@@ -990,8 +1004,8 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-30",
-    "openCount": 3,
+    "updated": "2026-12-31",
+    "openCount": 4,
     "closedCount": 52,
     "winRate": 53.85,
     "avgPnlPct": 45.76,
