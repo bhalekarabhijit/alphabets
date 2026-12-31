@@ -12,7 +12,7 @@
       "entryBreakevenPct": 7.18,
       "lastValue": 17.75,
       "lastSpot": 247.3,
-      "lastChecked": "2026-12-31"
+      "lastChecked": "2027-01-01"
     },
     {
       "status": "open",
@@ -24,9 +24,9 @@
       "entrySpot": 1642.1,
       "entryEdge": 1.52,
       "entryBreakevenPct": 4.62,
-      "lastValue": 75.85,
-      "lastSpot": 1642.1,
-      "lastChecked": "2026-12-31"
+      "lastValue": 65.2,
+      "lastSpot": 1623.8,
+      "lastChecked": "2027-01-01"
     },
     {
       "status": "open",
@@ -38,9 +38,9 @@
       "entrySpot": 2470.7,
       "entryEdge": 1.36,
       "entryBreakevenPct": 6.45,
-      "lastValue": 153.2,
-      "lastSpot": 2432.4,
-      "lastChecked": "2026-12-31"
+      "lastValue": 152.7,
+      "lastSpot": 2518.9,
+      "lastChecked": "2027-01-01"
     },
     {
       "status": "open",
@@ -52,9 +52,9 @@
       "entrySpot": 2206.2,
       "entryEdge": 1.6,
       "entryBreakevenPct": 4.45,
-      "lastValue": 98.15,
-      "lastSpot": 2206.2,
-      "lastChecked": "2026-12-31"
+      "lastValue": 102.10000000000001,
+      "lastSpot": 2136,
+      "lastChecked": "2027-01-01"
     }
   ],
   "closed": [
@@ -1004,7 +1004,7 @@
     }
   ],
   "stats": {
-    "updated": "2026-12-31",
+    "updated": "2027-01-01",
     "openCount": 4,
     "closedCount": 52,
     "winRate": 53.85,
