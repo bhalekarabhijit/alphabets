@@ -10,9 +10,9 @@
       "entrySpot": 247.3,
       "entryEdge": 1.55,
       "entryBreakevenPct": 7.18,
-      "lastValue": 17.75,
-      "lastSpot": 247.3,
-      "lastChecked": "2027-01-01"
+      "lastValue": 16.19,
+      "lastSpot": 247.75,
+      "lastChecked": "2027-01-02"
     },
     {
       "status": "open",
@@ -24,9 +24,9 @@
       "entrySpot": 1642.1,
       "entryEdge": 1.52,
       "entryBreakevenPct": 4.62,
-      "lastValue": 65.2,
-      "lastSpot": 1623.8,
-      "lastChecked": "2027-01-01"
+      "lastValue": 63.95,
+      "lastSpot": 1627.4,
+      "lastChecked": "2027-01-02"
     },
     {
       "status": "open",
@@ -38,9 +38,9 @@
       "entrySpot": 2470.7,
       "entryEdge": 1.36,
       "entryBreakevenPct": 6.45,
-      "lastValue": 152.7,
-      "lastSpot": 2518.9,
-      "lastChecked": "2027-01-01"
+      "lastValue": 144.35,
+      "lastSpot": 2506,
+      "lastChecked": "2027-01-02"
     },
     {
       "status": "open",
@@ -52,9 +52,9 @@
       "entrySpot": 2206.2,
       "entryEdge": 1.6,
       "entryBreakevenPct": 4.45,
-      "lastValue": 102.10000000000001,
-      "lastSpot": 2136,
-      "lastChecked": "2027-01-01"
+      "lastValue": 94.65,
+      "lastSpot": 2139,
+      "lastChecked": "2027-01-02"
     }
   ],
   "closed": [
@@ -1004,7 +1004,7 @@
     }
   ],
   "stats": {
-    "updated": "2027-01-01",
+    "updated": "2027-01-02",
     "openCount": 4,
     "closedCount": 52,
     "winRate": 53.85,
